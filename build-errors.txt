@@ -1,66 +1,48 @@
-149:C/C++: ld.lld: error: undefined symbol: main
-150-C/C++: >>> referenced by crtbegin.c
-151-C/C++: >>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-152-C/C++: >>> referenced by crtbegin.c
-153-C/C++: >>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-154:C/C++: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-155-C/C++: [82/406] Applying the port patches to the decomp
-156-C/C++: 724 files in /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp, 0 written
-157-C/C++: ninja: build stopped: subcommand failed.
-158-
-159:> Task :app:buildCMakeDebug[arm64-v8a][crashwoc-nuworld] FAILED
-160-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797459678722.json
-161-
-162-FAILURE: Build failed with an exception.
-163-
-164:* What went wrong:
-165-Execution failed for task ':app:buildCMakeDebug[arm64-v8a][crashwoc-nuworld]'.
-166-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a'
-167-  [0/2] Re-checking globbed directories...
-168-  [1/406] Building C object CMakeFiles/nuworld_save.dir/src/save/savedoc.c.o
-169-  [2/406] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_opengl3.cpp.o
+271:C/C++: /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: error: format string is not a string literal (potentially insecure) [-Werror,-Wformat-security]
+272-C/C++:  1534 |             sprintf(scene->name, name);
+273-C/C++:       |                                  ^~~~
+274-C/C++: /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: note: treat the string as an argument to avoid this
+275-C/C++:  1534 |             sprintf(scene->name, name);
+276-C/C++:       |                                  ^
 --
-249:  FAILED: /home/runner/work/Mer-apk/Mer-apk/android/app/build/intermediates/cxx/Debug/h2y2e563/obj/arm64-v8a/NuWorldUpdater 
-250-  : && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -fno-limit-debug-info -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments      -Xlinker --dependency-file=CMakeFiles/nuworld-updater.dir/link.d CMakeFiles/nuworld-updater.dir/src/updater/main.cpp.o CMakeFiles/nuworld-updater.dir/src/frontend/ui.cpp.o CMakeFiles/nuworld-updater.dir/src/gfx/gl.c.o -o /home/runner/work/Mer-apk/Mer-apk/android/app/build/intermediates/cxx/Debug/h2y2e563/obj/arm64-v8a/NuWorldUpdater  libnuworld_updater.a  libnuworld_imgui.a  libnuworld_fonts.a  libnuworld_updater_deps.a  libnuworld_port.a  libnuworld_save.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -lGLESv3  -ldl  -latomic -lm && :
-251:  ld.lld: error: undefined symbol: main
-252-  >>> referenced by crtbegin.c
-253-  >>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-254-  >>> referenced by crtbegin.c
-255-  >>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-256:  clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-257-  [82/406] Applying the port patches to the decomp
-258-  724 files in /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp, 0 written
-259-  ninja: build stopped: subcommand failed.
-260-  
-261-  C++ build system [build] failed while executing:
+284:> Task :app:buildCMakeDebug[arm64-v8a][crashwoc-nuworld] FAILED
+285-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797460289017.json
+286-
+287-FAILURE: Build failed with an exception.
+288-
+289:* What went wrong:
+290-Execution failed for task ':app:buildCMakeDebug[arm64-v8a][crashwoc-nuworld]'.
+291-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a'
+292-  [0/2] Re-checking globbed directories...
+293-  [1/391] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_sdl3.cpp.o
+294-  [2/391] Building C object CMakeFiles/nuworld_save.dir/src/save/savedoc.c.o
 --
-389:FAILED: /home/runner/work/Mer-apk/Mer-apk/android/app/build/intermediates/cxx/Debug/h2y2e563/obj/arm64-v8a/NuWorldUpdater 
-390-: && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -fno-limit-debug-info -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments      -Xlinker --dependency-file=CMakeFiles/nuworld-updater.dir/link.d CMakeFiles/nuworld-updater.dir/src/updater/main.cpp.o CMakeFiles/nuworld-updater.dir/src/frontend/ui.cpp.o CMakeFiles/nuworld-updater.dir/src/gfx/gl.c.o -o /home/runner/work/Mer-apk/Mer-apk/android/app/build/intermediates/cxx/Debug/h2y2e563/obj/arm64-v8a/NuWorldUpdater  libnuworld_updater.a  libnuworld_imgui.a  libnuworld_fonts.a  libnuworld_updater_deps.a  libnuworld_port.a  libnuworld_save.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -lGLESv3  -ldl  -latomic -lm && :
-391:ld.lld: error: undefined symbol: main
-392->>> referenced by crtbegin.c
-393->>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-394->>> referenced by crtbegin.c
-395->>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-396:clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-397-[82/406] Applying the port patches to the decomp
-398-724 files in /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp, 0 written
-399-ninja: build stopped: subcommand failed.
-400-
-401-C++ build system [build] failed while executing:
+553:  FAILED: CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o 
+554-  /opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/Mer-apk/Mer-apk/tools/softdouble.py /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DNW_HIGH_HEAP -I/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/include -I/home/runner/work/Mer-apk/Mer-apk/src -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -std=gnu11 -fgnu89-inline -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -ffp-contract=off -fsigned-char -DNW_HOST -Werror=implicit-function-declaration -Werror=implicit-int -Werror=int-conversion -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Werror=return-type -ffp-exception-behavior=maytrap -fno-builtin-sin -fno-builtin-sinf -fno-builtin-cos -fno-builtin-cosf -fno-builtin-tan -fno-builtin-tanf -fno-builtin-asin -fno-builtin-asinf -fno-builtin-acos -fno-builtin-acosf -fno-builtin-atan -fno-builtin-atanf -fno-builtin-atan2 -fno-builtin-atan2f -fno-builtin-exp -fno-builtin-expf -fno-builtin-log -fno-builtin-logf -fno-builtin-log10 -fno-builtin-log10f -fno-builtin-pow -fno-builtin-powf -fno-builtin-fmod -fno-builtin-fmodf -MD -MT CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o -MF CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o.d -o CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o -c /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/gen/gamelib/gcutscn.wrap.c
+555:  /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: error: format string is not a string literal (potentially insecure) [-Werror,-Wformat-security]
+556-   1534 |             sprintf(scene->name, name);
+557-        |                                  ^~~~
+558-  /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: note: treat the string as an argument to avoid this
+559-   1534 |             sprintf(scene->name, name);
+560-        |                                  ^
 --
-609:FAILED: /home/runner/work/Mer-apk/Mer-apk/android/app/build/intermediates/cxx/Debug/h2y2e563/obj/arm64-v8a/NuWorldUpdater 
-610-: && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security   -fno-limit-debug-info -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments      -Xlinker --dependency-file=CMakeFiles/nuworld-updater.dir/link.d CMakeFiles/nuworld-updater.dir/src/updater/main.cpp.o CMakeFiles/nuworld-updater.dir/src/frontend/ui.cpp.o CMakeFiles/nuworld-updater.dir/src/gfx/gl.c.o -o /home/runner/work/Mer-apk/Mer-apk/android/app/build/intermediates/cxx/Debug/h2y2e563/obj/arm64-v8a/NuWorldUpdater  libnuworld_updater.a  libnuworld_imgui.a  libnuworld_fonts.a  libnuworld_updater_deps.a  libnuworld_port.a  libnuworld_save.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -lGLESv3  -ldl  -latomic -lm && :
-611:ld.lld: error: undefined symbol: main
-612->>> referenced by crtbegin.c
-613->>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-614->>> referenced by crtbegin.c
-615->>>               /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/28/crtbegin_dynamic.o:(_start_main)
-616:clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-617-[82/406] Applying the port patches to the decomp
-618-724 files in /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp, 0 written
-619-ninja: build stopped: subcommand failed.
-620-
-621-C++ build system [build] failed while executing:
+881:FAILED: CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o 
+882-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/Mer-apk/Mer-apk/tools/softdouble.py /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DNW_HIGH_HEAP -I/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/include -I/home/runner/work/Mer-apk/Mer-apk/src -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -std=gnu11 -fgnu89-inline -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -ffp-contract=off -fsigned-char -DNW_HOST -Werror=implicit-function-declaration -Werror=implicit-int -Werror=int-conversion -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Werror=return-type -ffp-exception-behavior=maytrap -fno-builtin-sin -fno-builtin-sinf -fno-builtin-cos -fno-builtin-cosf -fno-builtin-tan -fno-builtin-tanf -fno-builtin-asin -fno-builtin-asinf -fno-builtin-acos -fno-builtin-acosf -fno-builtin-atan -fno-builtin-atanf -fno-builtin-atan2 -fno-builtin-atan2f -fno-builtin-exp -fno-builtin-expf -fno-builtin-log -fno-builtin-logf -fno-builtin-log10 -fno-builtin-log10f -fno-builtin-pow -fno-builtin-powf -fno-builtin-fmod -fno-builtin-fmodf -MD -MT CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o -MF CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o.d -o CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o -c /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/gen/gamelib/gcutscn.wrap.c
+883:/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: error: format string is not a string literal (potentially insecure) [-Werror,-Wformat-security]
+884- 1534 |             sprintf(scene->name, name);
+885-      |                                  ^~~~
+886-/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: note: treat the string as an argument to avoid this
+887- 1534 |             sprintf(scene->name, name);
+888-      |                                  ^
 --
-655:BUILD FAILED in 57s
-656-27 actionable tasks: 27 executed
+1289:FAILED: CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o 
+1290-/opt/hostedtoolcache/Python/3.12.16/x64/bin/python /home/runner/work/Mer-apk/Mer-apk/tools/softdouble.py /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DNW_HIGH_HEAP -I/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/include -I/home/runner/work/Mer-apk/Mer-apk/src -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -std=gnu11 -fgnu89-inline -fno-strict-aliasing -fwrapv -fno-delete-null-pointer-checks -ffp-contract=off -fsigned-char -DNW_HOST -Werror=implicit-function-declaration -Werror=implicit-int -Werror=int-conversion -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types -Werror=return-type -ffp-exception-behavior=maytrap -fno-builtin-sin -fno-builtin-sinf -fno-builtin-cos -fno-builtin-cosf -fno-builtin-tan -fno-builtin-tanf -fno-builtin-asin -fno-builtin-asinf -fno-builtin-acos -fno-builtin-acosf -fno-builtin-atan -fno-builtin-atanf -fno-builtin-atan2 -fno-builtin-atan2f -fno-builtin-exp -fno-builtin-expf -fno-builtin-log -fno-builtin-logf -fno-builtin-log10 -fno-builtin-log10f -fno-builtin-pow -fno-builtin-powf -fno-builtin-fmod -fno-builtin-fmodf -MD -MT CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o -MF CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o.d -o CMakeFiles/nuworld_decomp.dir/gen/gamelib/gcutscn.wrap.c.o -c /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/gen/gamelib/gcutscn.wrap.c
+1291:/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: error: format string is not a string literal (potentially insecure) [-Werror,-Wformat-security]
+1292- 1534 |             sprintf(scene->name, name);
+1293-      |                                  ^~~~
+1294-/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/h2y2e563/arm64-v8a/decomp/src/gamelib/gcutscn.c:1534:34: note: treat the string as an argument to avoid this
+1295- 1534 |             sprintf(scene->name, name);
+1296-      |                                  ^
+--
+1344:BUILD FAILED in 1m 6s
+1345-27 actionable tasks: 27 executed
