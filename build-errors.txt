@@ -1,0 +1,8 @@
+16:* What went wrong:
+17-A problem occurred configuring root project 'CrashWOC'.
+18-> Could not resolve all artifacts for configuration ':classpath'.
+19-   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.20.
+20-     Required by:
+21-         project : > com.android.application:com.android.application.gradle.plugin:8.7.3 > com.android.tools.build:gradle:8.7.3
+--
+15646:BUILD FAILED in 2m 17s
