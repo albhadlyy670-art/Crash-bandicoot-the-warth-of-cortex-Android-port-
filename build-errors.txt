@@ -1,8 +1,15 @@
-16:* What went wrong:
-17-A problem occurred configuring root project 'CrashWOC'.
-18-> Could not resolve all artifacts for configuration ':classpath'.
-19-   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.20.
-20-     Required by:
-21-         project : > com.android.application:com.android.application.gradle.plugin:8.7.3 > com.android.tools.build:gradle:8.7.3
+38:> Task :app:configureCMakeDebug[arm64-v8a] FAILED
+39-> Task :app:desugarDebugFileDependencies
+40-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797458334055.json
+41-
+42-FAILURE: Build failed with an exception.
+43-
+44:* What went wrong:
+45-Execution failed for task ':app:configureCMakeDebug[arm64-v8a]'.
+46-> [CXX1300] CMake '3.31.1' was not found in SDK, PATH, or by cmake.dir property.
+47-
+48-* Try:
+49-> Run with --info or --debug option to get more log output.
 --
-15646:BUILD FAILED in 2m 17s
+281:BUILD FAILED in 40s
+282-22 actionable tasks: 22 executed
