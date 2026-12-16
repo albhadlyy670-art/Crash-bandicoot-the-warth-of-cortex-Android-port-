@@ -21,7 +21,7 @@ android {
         }
     }
     buildFeatures { prefab true }
-    externalNativeBuild { cmake { path "../../CMakeLists.txt"; version "3.31.1" } }
+    externalNativeBuild { cmake { path "../../CMakeLists.txt"; version "3.25.0+" } }
 }
 
 dependencies { implementation fileTree(dir: "libs", include: ["*.aar"]) }
