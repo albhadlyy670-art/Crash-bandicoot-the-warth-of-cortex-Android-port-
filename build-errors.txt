@@ -1,8 +1,8 @@
-6:* What went wrong:
-7-Task 'assembleDebug' not found in root project 'CrashWOC' and its subprojects.
-8-
-9-* Try:
-10-> Run gradle tasks to get a list of available tasks.
-11-> For more on name expansion, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:name_abbreviation in the Gradle documentation.
+220:* What went wrong:
+221-A problem occurred configuring project ':app'.
+222-> com.android.builder.sdk.InstallFailedException: Failed to install the following SDK components:
+223-      ndk;27.2.12479018 NDK (Side by side) 27.2.12479018
+224-  Install the missing components using the SDK manager in Android Studio.
+225-
 --
-158:BUILD FAILED in 7s
+587:BUILD FAILED in 26s
