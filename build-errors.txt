@@ -1,15 +1,8 @@
-38:> Task :app:configureCMakeDebug[arm64-v8a] FAILED
-39-> Task :app:desugarDebugFileDependencies
-40-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797458334055.json
-41-
-42-FAILURE: Build failed with an exception.
-43-
-44:* What went wrong:
-45-Execution failed for task ':app:configureCMakeDebug[arm64-v8a]'.
-46-> [CXX1300] CMake '3.31.1' was not found in SDK, PATH, or by cmake.dir property.
-47-
-48-* Try:
-49-> Run with --info or --debug option to get more log output.
+9:* What went wrong:
+10-Plugin [id: 'com.android.application'] was not found in any of the following sources:
+11-
+12-- Gradle Core Plugins (plugin is not in 'org.gradle' namespace)
+13-- Included Builds (No included builds contain this plugin)
+14-- Plugin Repositories (plugin dependency must include a version number for this source)
 --
-281:BUILD FAILED in 40s
-282-22 actionable tasks: 22 executed
+189:BUILD FAILED in 4s
