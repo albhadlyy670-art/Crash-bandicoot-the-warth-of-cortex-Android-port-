@@ -1,70 +1,46 @@
-418:C/C++: /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:488:29: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-419-C/C++:   488 |     nw_crash_frames(frames, backtrace(frames, NW_CRASH_FRAMES), 0);
-420-C/C++:       |                             ^
-421:C/C++: /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:605:17: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-422-C/C++:   605 |         int n = backtrace(frames, (int)SDL_arraysize(frames)), first = 0;
-423-C/C++:       |                 ^
-424:C/C++: /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:653:5: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-425-C/C++:   653 |     backtrace(prime, 1);
-426-C/C++:       |     ^
-427-C/C++: 3 errors generated.
-428-
-429:> Task :app:buildCMakeDebug[arm64-v8a][crashwoc-nuworld] FAILED
-430-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797461036596.json
-431-
-432-FAILURE: Build failed with an exception.
-433-
-434:* What went wrong:
-435-Execution failed for task ':app:buildCMakeDebug[arm64-v8a][crashwoc-nuworld]'.
-436-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a'
-437-  [0/2] Re-checking globbed directories...
-438-  [1/391] Building C object CMakeFiles/nuworld_save.dir/src/save/savedoc.c.o
-439-  [2/391] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_opengl3.cpp.o
+141:C/C++: CMake Error at CMakeLists.txt:147 (message):
+142-C/C++:   shaderc not found in the NDK:
+143-C/C++:   /usr/local/lib/android/sdk/ndk/27.2.12479018/sources/third_party/shaderc
+144-
+145:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
+146-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797543477610.json
+147-
+148-FAILURE: Build failed with an exception.
+149-
+150:* What went wrong:
+151-Execution failed for task ':app:configureCMakeRelWithDebInfo[arm64-v8a]'.
+152-> [CXX1429] error when building with cmake using /home/runner/work/Mer-apk/Mer-apk/CMakeLists.txt: -- The C compiler identification is Clang 18.0.3
+153-  -- The CXX compiler identification is Clang 18.0.3
+154-  -- Detecting C compiler ABI info
+155-  -- Detecting C compiler ABI info - done
 --
-1083:  FAILED: CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o 
-1084-  /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_HIGH_HEAP -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Mer-apk/Mer-apk/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o -c /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c
-1085:  /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:488:29: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-1086-    488 |     nw_crash_frames(frames, backtrace(frames, NW_CRASH_FRAMES), 0);
-1087-        |                             ^
-1088:  /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:605:17: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-1089-    605 |         int n = backtrace(frames, (int)SDL_arraysize(frames)), first = 0;
-1090-        |                 ^
-1091:  /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:653:5: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-1092-    653 |     backtrace(prime, 1);
-1093-        |     ^
-1094-  3 errors generated.
-1095-  [367/391] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o
-1096-  [368/391] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o
+321:  CMake Error at CMakeLists.txt:147 (message):
+322-    shaderc not found in the NDK:
+323-    /usr/local/lib/android/sdk/ndk/27.2.12479018/sources/third_party/shaderc : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+324-  -- The CXX compiler identification is Clang 18.0.3
+325-  -- Detecting C compiler ABI info
+326-  -- Detecting C compiler ABI info - done
 --
-1823:FAILED: CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o 
-1824-/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_HIGH_HEAP -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Mer-apk/Mer-apk/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o -c /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c
-1825:/home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:488:29: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-1826-  488 |     nw_crash_frames(frames, backtrace(frames, NW_CRASH_FRAMES), 0);
-1827-      |                             ^
-1828:/home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:605:17: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-1829-  605 |         int n = backtrace(frames, (int)SDL_arraysize(frames)), first = 0;
-1830-      |                 ^
-1831:/home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:653:5: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-1832-  653 |     backtrace(prime, 1);
-1833-      |     ^
-1834-3 errors generated.
-1835-[367/391] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o
-1836-[368/391] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o
+492:  CMake Error at CMakeLists.txt:147 (message):
+493-    shaderc not found in the NDK:
+494-    /usr/local/lib/android/sdk/ndk/27.2.12479018/sources/third_party/shaderc
+495-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+496-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:108)
+497-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:106)
 --
-2643:FAILED: CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o 
-2644-/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_HIGH_HEAP -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Mer-apk/Mer-apk/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/Debug/643e1s40/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o -c /home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c
-2645:/home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:488:29: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-2646-  488 |     nw_crash_frames(frames, backtrace(frames, NW_CRASH_FRAMES), 0);
-2647-      |                             ^
-2648:/home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:605:17: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-2649-  605 |         int n = backtrace(frames, (int)SDL_arraysize(frames)), first = 0;
-2650-      |                 ^
-2651:/home/runner/work/Mer-apk/Mer-apk/src/platform/crash.c:653:5: error: call to undeclared function 'backtrace'; ISO C99 and later do not support implicit function declarations [-Wimplicit-function-declaration]
-2652-  653 |     backtrace(prime, 1);
-2653-      |     ^
-2654-3 errors generated.
-2655-[367/391] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o
-2656-[368/391] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o
+855:CMake Error at CMakeLists.txt:147 (message):
+856-  shaderc not found in the NDK:
+857-  /usr/local/lib/android/sdk/ndk/27.2.12479018/sources/third_party/shaderc : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+858--- The CXX compiler identification is Clang 18.0.3
+859--- Detecting C compiler ABI info
+860--- Detecting C compiler ABI info - done
 --
-2696:BUILD FAILED in 1m 8s
-2697-27 actionable tasks: 27 executed
+1026:CMake Error at CMakeLists.txt:147 (message):
+1027-  shaderc not found in the NDK:
+1028-  /usr/local/lib/android/sdk/ndk/27.2.12479018/sources/third_party/shaderc
+1029-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+1030-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:108)
+1031-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt$executeProcess$1.invoke(ExecuteProcess.kt:106)
+--
+1313:BUILD FAILED in 35s
+1314-22 actionable tasks: 22 executed
