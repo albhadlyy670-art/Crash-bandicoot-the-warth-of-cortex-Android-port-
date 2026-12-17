@@ -15,6 +15,23 @@ static bool active;
 static int held[SDL_GAMEPAD_BUTTON_COUNT]; /* fingers on each button */
 static bool tapped[SDL_GAMEPAD_BUTTON_COUNT]; /* so a tap shorter than one frame still counts */
 static float stick_x, stick_y;
+#define STICK_X 0.15f /* stick centre and radius, like pad_buttons */
+#define STICK_Y 0.72f
+#define STICK_R 0.15f
+#define F1_X 0.5f /* opens and closes the port's menu */
+#define F1_Y 0.09f
+#define F1_R 0.07f
+
+static void press_f1(SDL_WindowID window, bool down)
+{
+    SDL_Event key = { 0 };
+    key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    key.key.windowID = window;
+    key.key.scancode = SDL_SCANCODE_F1;
+    key.key.key = SDLK_F1;
+    key.key.down = down;
+    SDL_PushEvent(&key);
+}
 static struct { SDL_FingerID id; int used, button; float x, y; } fingers[10];
 
 /* Called from the game's own event loop, never from Android's UI thread. */
@@ -43,6 +60,11 @@ void nw_touch_event(const SDL_Event *e)
         fingers[slot].y = e->tfinger.y;
         fingers[slot].button = -2; /* nothing */
         if (e->tfinger.x < 0.45f && e->tfinger.y > 0.3f) fingers[slot].button = -1; /* stick */
+        float fx = (e->tfinger.x - F1_X) * w, fy = (e->tfinger.y - F1_Y) * h;
+        if (SDL_sqrtf(fx * fx + fy * fy) <= F1_R * h) {
+            fingers[slot].button = -3;
+            press_f1(e->tfinger.windowID, true);
+        }
         for (int i = 0; i < (int)SDL_arraysize(pad_buttons); i++) {
             float dx = (e->tfinger.x - pad_buttons[i].x) * w, dy = (e->tfinger.y - pad_buttons[i].y) * h;
             if (SDL_sqrtf(dx * dx + dy * dy) <= pad_buttons[i].r * h) {
@@ -55,12 +77,14 @@ void nw_touch_event(const SDL_Event *e)
     if (slot < 0) return;
 
     bool up = t == SDL_EVENT_FINGER_UP || t == SDL_EVENT_FINGER_CANCELED;
-    if (fingers[slot].button == -1) { /* stick: drag from where the finger landed */
-        float reach = 0.15f * h;
-        float sx = up ? 0 : SDL_clamp((e->tfinger.x - fingers[slot].x) * w / reach, -1.0f, 1.0f);
-        float sy = up ? 0 : SDL_clamp((e->tfinger.y - fingers[slot].y) * h / reach, -1.0f, 1.0f);
+    if (fingers[slot].button == -1) { /* stick: distance from its centre */
+        float reach = STICK_R * h;
+        float sx = up ? 0 : SDL_clamp((e->tfinger.x - STICK_X) * w / reach, -1.0f, 1.0f);
+        float sy = up ? 0 : SDL_clamp((e->tfinger.y - STICK_Y) * h / reach, -1.0f, 1.0f);
         stick_x = sx;
         stick_y = sy;
+    } else if (up && fingers[slot].button == -3) {
+        press_f1(e->tfinger.windowID, false);
     } else if (up && fingers[slot].button >= 0) {
         held[fingers[slot].button]--;
     }
@@ -101,6 +125,24 @@ typedef void (*nw_box4)(int, int, int, int);
 typedef void (*nw_rgba)(float, float, float, float);
 typedef void (*nw_u)(unsigned int);
 
+/* A ring (inner > 0) or disc out of thin scissored rows. */
+static void circle(nw_box4 scissor, nw_u clear, int cx, int cy, int outer, int inner, int row)
+{
+    for (int y = -outer; y < outer; y += row) {
+        float m = y + row * 0.5f;
+        int a = (int)SDL_sqrtf(SDL_max((float)outer * outer - m * m, 0.0f));
+        int b = (int)SDL_sqrtf(SDL_max((float)inner * inner - m * m, 0.0f));
+        if (b > 0) {
+            scissor(cx - a, cy + y, a - b, row);
+            clear(0x4000);
+            scissor(cx + b, cy + y, a - b, row);
+        } else {
+            scissor(cx - a, cy + y, 2 * a, row);
+        }
+        clear(0x4000); /* GL_COLOR_BUFFER_BIT */
+    }
+}
+
 void nw_touch_draw(SDL_Window *window)
 {
     nw_box4 scissor = (nw_box4)SDL_GL_GetProcAddress("glScissor");
@@ -111,21 +153,26 @@ void nw_touch_draw(SDL_Window *window)
     int w, h;
     if (!active || !SDL_GetWindowSizeInPixels(window, &w, &h)) return;
     enable(0x0C11); /* GL_SCISSOR_TEST */
-    for (int i = 0; i <= (int)SDL_arraysize(pad_buttons); i++) {
-        static const float rgb[][3] = { {0.3f,0.5f,1}, {1,0.4f,0.8f}, {1,0.2f,0.2f}, {0.2f,1,0.4f},
-                                        {1,1,1}, {1,1,0.3f}, {1,1,0.3f}, {0.8f,0.8f,0.8f} };
-        bool stick = i == (int)SDL_arraysize(pad_buttons); /* last: the stick area */
-        int r = (int)((stick ? 0.13f : pad_buttons[i].r * 0.75f) * h);
-        int x = (int)((stick ? 0.14f : pad_buttons[i].x) * w) - r;
-        int y = (int)((1.0f - (stick ? 0.72f : pad_buttons[i].y)) * h) - r;
-        int line = h / 150 + 1;
+    static const float rgb[][3] = { {0.3f,0.5f,1}, {1,0.4f,0.8f}, {1,0.2f,0.2f}, {0.2f,1,0.4f},
+                                    {1,1,1}, {1,1,0.3f}, {1,1,0.3f} };
+    int line = h / 180 + 1;
+    for (int i = 0; i < (int)SDL_arraysize(pad_buttons); i++) {
+        int r = (int)(pad_buttons[i].r * 0.8f * h);
         color(rgb[i][0], rgb[i][1], rgb[i][2], 1.0f);
-        const int edge[4][4] = { {x, y, 2*r, line}, {x, y+2*r-line, 2*r, line},
-                                 {x, y, line, 2*r}, {x+2*r-line, y, line, 2*r} };
-        for (int e = 0; e < 4; e++) {
-            scissor(edge[e][0], edge[e][1], edge[e][2], edge[e][3]);
-            clear(0x4000); /* GL_COLOR_BUFFER_BIT */
-        }
+        circle(scissor, clear, (int)(pad_buttons[i].x * w), (int)((1.0f - pad_buttons[i].y) * h), r, r - line, line);
     }
+    /* F1: three bars, the usual menu sign */
+    int fx = (int)(F1_X * w), fy = (int)((1.0f - F1_Y) * h), fr = (int)(F1_R * 0.5f * h);
+    color(0.9f, 0.9f, 0.9f, 1.0f);
+    for (int i = -1; i <= 1; i++) {
+        scissor(fx - fr, fy + i * fr * 2 / 3 - line, 2 * fr, 2 * line);
+        clear(0x4000);
+    }
+    /* analog stick: base ring and a knob that follows the finger */
+    float len = SDL_sqrtf(stick_x * stick_x + stick_y * stick_y), fit = len > 1.0f ? 1.0f / len : 1.0f;
+    int sx = (int)(STICK_X * w), sy = (int)((1.0f - STICK_Y) * h), sr = (int)(STICK_R * h);
+    color(0.8f, 0.8f, 0.8f, 1.0f);
+    circle(scissor, clear, sx, sy, sr, sr - 2 * line, line);
+    circle(scissor, clear, sx + (int)(stick_x * fit * sr), sy - (int)(stick_y * fit * sr), sr * 2 / 5, 0, line);
     disable(0x0C11);
 }
