@@ -84,7 +84,7 @@ static int make_pipeline(void)
     VK_TRY(vkCreateGraphicsPipelines(nw_vk.device, VK_NULL_HANDLE, 1, &gpi, NULL, &pipeline));
     vkDestroyShaderModule(nw_vk.device, vs, NULL);
     vkDestroyShaderModule(nw_vk.device, fs, NULL);
-    vk_log("VKTEST pipeline created");
+    nw_vk_log("VKTEST pipeline created");
     return 0;
 }
 
