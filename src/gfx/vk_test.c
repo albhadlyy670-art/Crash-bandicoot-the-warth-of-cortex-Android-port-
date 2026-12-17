@@ -2,7 +2,6 @@
  * -DNW_VULKAN_TEST=ON, and it replaces the game, so the normal OpenGL ES build is untouched. */
 #include <stdarg.h>
 #include <vulkan/vulkan.h>
-#include <shaderc/shaderc.h>
 
 #define NO_SDL_VULKAN_TYPEDEFS /* the real Vulkan types are included above */
 #include <SDL3/SDL.h>
@@ -63,35 +62,34 @@ static const char *frag_src =
     "layout(location = 0) out vec4 o;\n"
     "void main() { o = vec4(col, 1.0); }\n";
 
-/* GLSL to SPIR-V on the phone, with the shader compiler that ships in the NDK. */
-static VkShaderModule compile(shaderc_compiler_t compiler, const char *src, shaderc_shader_kind kind, const char *name)
+int nw_glsl_to_spirv(const char *source, int fragment, uint32_t **words, size_t *count, char *error, size_t error_size);
+void nw_glsl_free(uint32_t *words);
+
+/* GLSL to SPIR-V on the phone, with glslang. */
+static VkShaderModule compile(const char *src, int fragment, const char *name)
 {
-    shaderc_compile_options_t options = shaderc_compile_options_initialize();
-    shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
-    shaderc_compilation_result_t result = shaderc_compile_into_spv(compiler, src, SDL_strlen(src), kind, name, "main", options);
-    shaderc_compile_options_release(options);
-    VkShaderModule module = VK_NULL_HANDLE;
-    if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
-        vk_log("VKTEST FAILED shader %s: %s", name, shaderc_result_get_error_message(result));
-    } else {
-        VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-                                          .codeSize = shaderc_result_get_length(result),
-                                          .pCode = (const uint32_t *)shaderc_result_get_bytes(result) };
-        if (vkCreateShaderModule(device, &info, NULL, &module) != VK_SUCCESS) {
-            module = VK_NULL_HANDLE;
-        }
-        vk_log("VKTEST shader %s compiled, %u bytes of SPIR-V", name, (unsigned)shaderc_result_get_length(result));
+    uint32_t *words = NULL;
+    size_t count = 0;
+    char error[600] = "";
+    if (nw_glsl_to_spirv(src, fragment, &words, &count, error, sizeof(error))) {
+        vk_log("VKTEST FAILED shader %s: %s", name, error);
+        return VK_NULL_HANDLE;
     }
-    shaderc_result_release(result);
+    VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                      .codeSize = count * 4, .pCode = words };
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (vkCreateShaderModule(device, &info, NULL, &module) != VK_SUCCESS) {
+        module = VK_NULL_HANDLE;
+    }
+    vk_log("VKTEST shader %s compiled, %u words of SPIR-V", name, (unsigned)count);
+    nw_glsl_free(words);
     return module;
 }
 
 static int make_pipeline(void)
 {
-    shaderc_compiler_t compiler = shaderc_compiler_initialize();
-    VkShaderModule vs = compile(compiler, vert_src, shaderc_glsl_vertex_shader, "tri.vert");
-    VkShaderModule fs = compile(compiler, frag_src, shaderc_glsl_fragment_shader, "tri.frag");
-    shaderc_compiler_release(compiler);
+    VkShaderModule vs = compile(vert_src, 0, "tri.vert");
+    VkShaderModule fs = compile(frag_src, 1, "tri.frag");
     if (!vs || !fs) {
         return 1;
     }
