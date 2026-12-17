@@ -131,8 +131,16 @@ if(ANDROID)
   add_library(crashwoc-nuworld SHARED) # SDLActivity loads libmain.so
   set_target_properties(crashwoc-nuworld PROPERTIES OUTPUT_NAME main)
   set(nw_android_sources src/platform/touch.c)
+  option(NW_VULKAN_TEST "Android: build the Vulkan 1.1 test instead of the game" OFF)
+  if(NW_VULKAN_TEST)
+    list(APPEND nw_android_sources src/gfx/vk_test.c)
+  endif()
 else()
   add_executable(crashwoc-nuworld)
+endif()
+if(ANDROID AND NW_VULKAN_TEST)
+  target_compile_definitions(crashwoc-nuworld PRIVATE NW_VULKAN_TEST)
+  target_link_libraries(crashwoc-nuworld PRIVATE vulkan)
 endif()
 target_sources(crashwoc-nuworld PRIVATE ${nw_android_sources}
   src/main.c
