@@ -2,6 +2,7 @@
  * -DNW_VULKAN_TEST=ON, and it replaces the game, so the normal OpenGL ES build is untouched. */
 #include <stdarg.h>
 #include <vulkan/vulkan.h>
+#include <shaderc/shaderc.h>
 
 #define NO_SDL_VULKAN_TYPEDEFS /* the real Vulkan types are included above */
 #include <SDL3/SDL.h>
@@ -36,6 +37,103 @@ static VkSurfaceKHR surface;
 static VkSwapchainKHR swapchain;
 static VkImage images[8];
 static uint32_t nimages;
+static VkFormat format;
+static VkExtent2D extent;
+static VkRenderPass pass;
+static VkImageView views[8];
+static VkFramebuffer framebuffers[8];
+static VkPipelineLayout layout;
+static VkPipeline pipeline;
+
+static const char *vert_src =
+    "#version 450\n"
+    "layout(push_constant) uniform P { float t; float aspect; } p;\n"
+    "layout(location = 0) out vec3 col;\n"
+    "void main() {\n"
+    "  vec2 pos[3] = vec2[](vec2(0.0, -0.6), vec2(0.6, 0.6), vec2(-0.6, 0.6));\n"
+    "  vec3 c[3] = vec3[](vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0));\n"
+    "  mat2 r = mat2(cos(p.t), -sin(p.t), sin(p.t), cos(p.t));\n"
+    "  vec2 q = r * pos[gl_VertexIndex];\n"
+    "  gl_Position = vec4(q.x * p.aspect, q.y, 0.0, 1.0);\n"
+    "  col = c[gl_VertexIndex];\n"
+    "}\n";
+static const char *frag_src =
+    "#version 450\n"
+    "layout(location = 0) in vec3 col;\n"
+    "layout(location = 0) out vec4 o;\n"
+    "void main() { o = vec4(col, 1.0); }\n";
+
+/* GLSL to SPIR-V on the phone, with the shader compiler that ships in the NDK. */
+static VkShaderModule compile(shaderc_compiler_t compiler, const char *src, shaderc_shader_kind kind, const char *name)
+{
+    shaderc_compile_options_t options = shaderc_compile_options_initialize();
+    shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_1);
+    shaderc_compilation_result_t result = shaderc_compile_into_spv(compiler, src, SDL_strlen(src), kind, name, "main", options);
+    shaderc_compile_options_release(options);
+    VkShaderModule module = VK_NULL_HANDLE;
+    if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
+        vk_log("VKTEST FAILED shader %s: %s", name, shaderc_result_get_error_message(result));
+    } else {
+        VkShaderModuleCreateInfo info = { .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+                                          .codeSize = shaderc_result_get_length(result),
+                                          .pCode = (const uint32_t *)shaderc_result_get_bytes(result) };
+        if (vkCreateShaderModule(device, &info, NULL, &module) != VK_SUCCESS) {
+            module = VK_NULL_HANDLE;
+        }
+        vk_log("VKTEST shader %s compiled, %u bytes of SPIR-V", name, (unsigned)shaderc_result_get_length(result));
+    }
+    shaderc_result_release(result);
+    return module;
+}
+
+static int make_pipeline(void)
+{
+    shaderc_compiler_t compiler = shaderc_compiler_initialize();
+    VkShaderModule vs = compile(compiler, vert_src, shaderc_glsl_vertex_shader, "tri.vert");
+    VkShaderModule fs = compile(compiler, frag_src, shaderc_glsl_fragment_shader, "tri.frag");
+    shaderc_compiler_release(compiler);
+    if (!vs || !fs) {
+        return 1;
+    }
+    VkPushConstantRange range = { .stageFlags = VK_SHADER_STAGE_VERTEX_BIT, .size = 8 };
+    VkPipelineLayoutCreateInfo lci = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+                                       .pushConstantRangeCount = 1,
+                                       .pPushConstantRanges = &range };
+    VK_TRY(vkCreatePipelineLayout(device, &lci, NULL, &layout));
+    VkPipelineShaderStageCreateInfo stages[2] = {
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,
+          .module = vs, .pName = "main" },
+        { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+          .module = fs, .pName = "main" },
+    };
+    VkPipelineVertexInputStateCreateInfo vin = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO };
+    VkPipelineInputAssemblyStateCreateInfo ia = { .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+                                                  .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST };
+    VkPipelineViewportStateCreateInfo vp = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+                                             .viewportCount = 1, .scissorCount = 1 };
+    VkPipelineRasterizationStateCreateInfo rs = { .sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+                                                  .polygonMode = VK_POLYGON_MODE_FILL, .cullMode = VK_CULL_MODE_NONE,
+                                                  .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE, .lineWidth = 1.0f };
+    VkPipelineMultisampleStateCreateInfo ms = { .sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+                                                .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT };
+    VkPipelineColorBlendAttachmentState att = { .colorWriteMask = 0xF };
+    VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+                                               .attachmentCount = 1, .pAttachments = &att };
+    VkDynamicState dyn[2] = { VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR };
+    VkPipelineDynamicStateCreateInfo ds = { .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+                                            .dynamicStateCount = 2, .pDynamicStates = dyn };
+    VkGraphicsPipelineCreateInfo gpi = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+                                         .stageCount = 2, .pStages = stages, .pVertexInputState = &vin,
+                                         .pInputAssemblyState = &ia, .pViewportState = &vp,
+                                         .pRasterizationState = &rs, .pMultisampleState = &ms,
+                                         .pColorBlendState = &cb, .pDynamicState = &ds, .layout = layout,
+                                         .renderPass = pass };
+    VK_TRY(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &gpi, NULL, &pipeline));
+    vkDestroyShaderModule(device, vs, NULL);
+    vkDestroyShaderModule(device, fs, NULL);
+    vk_log("VKTEST pipeline created");
+    return 0;
+}
 
 static int make_swapchain(void)
 {
@@ -55,7 +153,7 @@ static int make_swapchain(void)
         .imageColorSpace = fmts[0].colorSpace,
         .imageExtent = caps.currentExtent,
         .imageArrayLayers = 1,
-        .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR,
@@ -69,7 +167,45 @@ static int make_swapchain(void)
     }
     nimages = 8;
     VK_TRY(vkGetSwapchainImagesKHR(device, swapchain, &nimages, images));
-    vk_log("VKTEST swapchain %ux%u, %u images", caps.currentExtent.width, caps.currentExtent.height, nimages);
+    format = fmts[0].format;
+    extent = caps.currentExtent;
+    if (!pass) {
+        VkAttachmentDescription color = { .format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
+                                          .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                                          .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+                                          .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+                                          .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                                          .finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR };
+        VkAttachmentReference ref = { .attachment = 0, .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL };
+        VkSubpassDescription sub = { .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                     .colorAttachmentCount = 1, .pColorAttachments = &ref };
+        VkSubpassDependency dep = { .srcSubpass = VK_SUBPASS_EXTERNAL, .dstSubpass = 0,
+                                    .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                    .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                    .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT };
+        VkRenderPassCreateInfo rpi = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO, .attachmentCount = 1,
+                                       .pAttachments = &color, .subpassCount = 1, .pSubpasses = &sub,
+                                       .dependencyCount = 1, .pDependencies = &dep };
+        VK_TRY(vkCreateRenderPass(device, &rpi, NULL, &pass));
+    }
+    for (uint32_t i = 0; i < 8; i++) {
+        if (framebuffers[i]) {
+            vkDestroyFramebuffer(device, framebuffers[i], NULL);
+            vkDestroyImageView(device, views[i], NULL);
+            framebuffers[i] = VK_NULL_HANDLE;
+        }
+    }
+    for (uint32_t i = 0; i < nimages; i++) {
+        VkImageViewCreateInfo vi = { .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = images[i],
+                                     .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
+                                     .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 } };
+        VK_TRY(vkCreateImageView(device, &vi, NULL, &views[i]));
+        VkFramebufferCreateInfo fi = { .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = pass,
+                                       .attachmentCount = 1, .pAttachments = &views[i], .width = extent.width,
+                                       .height = extent.height, .layers = 1 };
+        VK_TRY(vkCreateFramebuffer(device, &fi, NULL, &framebuffers[i]));
+    }
+    vk_log("VKTEST swapchain %ux%u, %u images", extent.width, extent.height, nimages);
     return 0;
 }
 
@@ -145,6 +281,9 @@ int nw_vk_test_main(void)
         return 1;
     }
 
+    if (make_pipeline()) {
+        return 1;
+    }
     VkCommandPool pool;
     VkCommandPoolCreateInfo pci = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
                                     .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT,
@@ -164,7 +303,7 @@ int nw_vk_test_main(void)
     VkFenceCreateInfo fci = { .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT };
     VK_TRY(vkCreateFence(device, &fci, NULL, &fence));
 
-    vk_log("VKTEST ready: drawing colours, close the app to stop");
+    vk_log("VKTEST ready: drawing a triangle, close the app to stop");
     bool running = true;
     Uint64 start = SDL_GetTicks(), last_log = start;
     int frames = 0;
@@ -193,31 +332,24 @@ int nw_vk_test_main(void)
         vkResetCommandBuffer(cmd, 0);
         VkCommandBufferBeginInfo begin = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
         vkBeginCommandBuffer(cmd, &begin);
-        VkImageSubresourceRange all = { .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .levelCount = 1, .layerCount = 1 };
-        VkImageMemoryBarrier to_clear = { .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-                                          .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-                                          .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-                                          .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                          .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                          .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-                                          .image = images[index],
-                                          .subresourceRange = all };
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0,
-                             NULL, 1, &to_clear);
         float t = (float)(SDL_GetTicks() - start) / 1000.0f;
-        VkClearColorValue color = { .float32 = { 0.5f + 0.5f * SDL_sinf(t), 0.5f + 0.5f * SDL_sinf(t * 1.3f + 2.0f),
-                                                 0.5f + 0.5f * SDL_sinf(t * 1.7f + 4.0f), 1.0f } };
-        vkCmdClearColorImage(cmd, images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &color, 1, &all);
-        VkImageMemoryBarrier to_present = to_clear;
-        to_present.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        to_present.dstAccessMask = 0;
-        to_present.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        to_present.newLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
-        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, NULL, 0,
-                             NULL, 1, &to_present);
+        VkClearValue clear = { .color = { .float32 = { 0.05f, 0.08f, 0.16f, 1.0f } } };
+        VkRenderPassBeginInfo rbi = { .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = pass,
+                                      .framebuffer = framebuffers[index], .renderArea = { { 0, 0 }, extent },
+                                      .clearValueCount = 1, .pClearValues = &clear };
+        vkCmdBeginRenderPass(cmd, &rbi, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        VkViewport viewport = { 0, 0, (float)extent.width, (float)extent.height, 0.0f, 1.0f };
+        VkRect2D scissor = { { 0, 0 }, extent };
+        vkCmdSetViewport(cmd, 0, 1, &viewport);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        float push[2] = { t, (float)extent.height / (float)extent.width };
+        vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(push), push);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRenderPass(cmd);
         vkEndCommandBuffer(cmd);
 
-        VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         VkSubmitInfo submit = { .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
                                 .waitSemaphoreCount = 1,
                                 .pWaitSemaphores = &acquired,
