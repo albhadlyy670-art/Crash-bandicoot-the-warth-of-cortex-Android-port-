@@ -22,6 +22,12 @@ public class GameActivity extends SDLActivity {
         super.onCreate(state);
     }
 
+    @Override
+    protected void onStop() {
+        saveReports(); // while the game is still running, so its log lines are there
+        super.onStop();
+    }
+
     private void saveReports() {
         if (Build.VERSION.SDK_INT < 29) return; // MediaStore Downloads needs Android 10
         long now = System.currentTimeMillis();
