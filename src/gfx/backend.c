@@ -545,6 +545,8 @@ static void nw_be_target(const NwCmd *c)
     }
 }
 
+int nw_be_stat_copies, nw_be_stat_reused; /* per frame, for the Android log */
+
 /* The target itself is read from a copy, as a texture cannot be both. */
 static const NwVuTexture *nw_be_surf_tex(const NwSurf *surf, bool tcc)
 {
@@ -557,6 +559,14 @@ static const NwVuTexture *nw_be_surf_tex(const NwSurf *surf, bool tcc)
         return NULL;
     }
     if (s == nw_be.target) {
+#ifdef __ANDROID__
+        if (nw_be.copy.tex && nw_be.copy_of == s && nw_be.copy_run == nw_be.runs) {
+            nw_be_stat_reused++;
+            tex = (NwVuTexture){ .index = nw_be.copy.tex, .tcc = tcc, .surface = true };
+            return &tex;
+        }
+#endif
+        nw_be_stat_copies++;
         nw_be_surf_make(&nw_be.copy, 0, s->tw, s->th);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, nw_be_fbo(s));
         glBlitFramebuffer(0, 0, s->tw * s->n, s->th * s->n, 0, 0, s->tw * s->n, s->th * s->n, GL_COLOR_BUFFER_BIT,
@@ -576,6 +586,16 @@ static const NwVuTexture *nw_be_dst(void)
 {
     static NwVuTexture tex;
     NwBeSurf *s = nw_be.target;
+#ifdef __ANDROID__
+    /* Copying the whole target for every blended draw stalls tile-based GPUs, so reuse the copy taken earlier in
+     * this run. Blends then see the target as it was at the first one, which is slightly inexact. */
+    if (nw_be.copy.tex && nw_be.copy_of == s && nw_be.copy_run == nw_be.runs) {
+        nw_be_stat_reused++;
+        tex = (NwVuTexture){ .index = nw_be.copy.tex, .tcc = true, .surface = true };
+        return &tex;
+    }
+#endif
+    nw_be_stat_copies++;
     nw_be_surf_make(&nw_be.copy, 0, s->tw, s->th);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, nw_be_fbo(s));
     glBlitFramebuffer(0, 0, s->tw * s->n, s->th * s->n, 0, 0, s->tw * s->n, s->th * s->n, GL_COLOR_BUFFER_BIT,
