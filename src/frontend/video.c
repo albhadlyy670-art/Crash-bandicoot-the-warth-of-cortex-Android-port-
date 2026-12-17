@@ -88,7 +88,14 @@ static void nw_video_set(const NwSettings *s)
 static void nw_video_render(const NwSettings *s)
 {
     nw_backend_set_options(
-        &(NwRenderOptions){ .scale = s->scale, .msaa = s->msaa, .filter = s->filter, .gems = s->gems });
+        &(NwRenderOptions){
+#ifdef __ANDROID__
+                              /* phone GPUs cannot redraw the game's many passes at 1080p */
+                              .scale = 2, .msaa = 0,
+#else
+                              .scale = s->scale, .msaa = s->msaa,
+#endif
+                              .filter = s->filter, .gems = s->gems });
 }
 
 static void nw_video_vsync(NwVsync vsync)
