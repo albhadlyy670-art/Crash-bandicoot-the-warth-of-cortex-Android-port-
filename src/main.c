@@ -1404,13 +1404,42 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         }
         int width, height;
         nw_display_size(platform.window, &width, &height);
+#ifdef __ANDROID__
+        Uint64 perf_a = SDL_GetTicksNS();
+        const NwPacket *perf_p =
+#endif
         nw_backend_frame(width, height, settings.interpolation ? nw_game_edge_time() : -1.0);
         nw_debug_frame();
+#ifdef __ANDROID__
+        Uint64 perf_b = SDL_GetTicksNS();
+#endif
 #ifdef __ANDROID__
         void nw_touch_draw(SDL_Window *window);
         nw_touch_draw(platform.window);
 #endif
         SDL_GL_SwapWindow(platform.window);
+#ifdef __ANDROID__
+        { /* every 3 s: where the frame time goes, for the log */
+            static Uint64 since, draw, swap, seq0;
+            static int frames;
+            Uint64 now = SDL_GetTicksNS(), seq = perf_p ? perf_p->seq : seq0;
+            draw += perf_b - perf_a;
+            swap += now - perf_b;
+            frames++;
+            if (now - since >= 3000000000ULL) {
+                const unsigned char *(*get)(unsigned int) =
+                    (const unsigned char *(*)(unsigned int))SDL_GL_GetProcAddress("glGetString");
+                double secs = (now - since) / 1e9;
+                SDL_Log("PERF %dx%d shown %.1f fps, game %.1f fps, draw %.1f ms, swap %.1f ms, gpu %s", width, height,
+                        frames / secs, (double)(seq - seq0) / secs, draw / 1e6 / frames, swap / 1e6 / frames,
+                        (const char *)get(0x1F01));
+                since = now;
+                seq0 = seq;
+                draw = swap = 0;
+                frames = 0;
+            }
+        }
+#endif
     }
     nw_discord_stop();
     if (unsaved) {
