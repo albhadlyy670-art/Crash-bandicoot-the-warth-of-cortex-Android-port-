@@ -1430,14 +1430,16 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
                 const unsigned char *(*get)(unsigned int) =
                     (const unsigned char *(*)(unsigned int))SDL_GL_GetProcAddress("glGetString");
                 double secs = (now - since) / 1e9;
+                extern int nw_be_stat_copies, nw_be_stat_reused;
                 char line[256]; /* to logcat directly: the game redirects SDL_Log */
                 SDL_snprintf(line, sizeof(line),
-                             "PERF %dx%d shown %.1f fps, game %.1f fps, draw %.1f ms, swap %.1f ms, gpu %s", width,
+                             "PERF copies/frame %.1f reused %.1f; %dx%d shown %.1f fps, game %.1f fps, draw %.1f ms, swap %.1f ms, gpu %s", (double)nw_be_stat_copies / frames, (double)nw_be_stat_reused / frames, width,
                              height, frames / secs, (double)(seq - seq0) / secs, draw / 1e6 / frames,
                              swap / 1e6 / frames, (const char *)get(0x1F01));
                 SDL_GetDefaultLogOutputFunction()(NULL, SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_INFO, line);
                 since = now;
                 seq0 = seq;
+                nw_be_stat_copies = nw_be_stat_reused = 0;
                 draw = swap = 0;
                 frames = 0;
             }
