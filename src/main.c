@@ -1406,6 +1406,10 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_display_size(platform.window, &width, &height);
         nw_backend_frame(width, height, settings.interpolation ? nw_game_edge_time() : -1.0);
         nw_debug_frame();
+#ifdef __ANDROID__
+        void nw_touch_draw(SDL_Window *window);
+        nw_touch_draw(platform.window);
+#endif
         SDL_GL_SwapWindow(platform.window);
     }
     nw_discord_stop();
