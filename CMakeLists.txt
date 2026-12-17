@@ -141,6 +141,13 @@ endif()
 if(ANDROID AND NW_VULKAN_TEST)
   target_compile_definitions(crashwoc-nuworld PRIVATE NW_VULKAN_TEST)
   target_link_libraries(crashwoc-nuworld PRIVATE vulkan)
+  # the shader compiler that ships with the NDK, for turning GLSL into SPIR-V on the phone
+  set(nw_shaderc "${CMAKE_ANDROID_NDK}/sources/third_party/shaderc")
+  if(NOT EXISTS "${nw_shaderc}/libs/c++_shared/${ANDROID_ABI}/libshaderc.a")
+    message(FATAL_ERROR "shaderc not found in the NDK: ${nw_shaderc}")
+  endif()
+  target_include_directories(crashwoc-nuworld PRIVATE "${nw_shaderc}/include")
+  target_link_libraries(crashwoc-nuworld PRIVATE "${nw_shaderc}/libs/c++_shared/${ANDROID_ABI}/libshaderc.a")
 endif()
 target_sources(crashwoc-nuworld PRIVATE ${nw_android_sources}
   src/main.c
