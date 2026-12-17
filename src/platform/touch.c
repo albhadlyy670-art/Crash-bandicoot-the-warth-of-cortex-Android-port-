@@ -1,5 +1,7 @@
-/* On-screen controls: finger events drive an SDL virtual gamepad, so the game's own input code is unchanged. */
+/* On-screen controls: finger state is merged into the game's pad. */
 #include <SDL3/SDL.h>
+
+#include "shim/shim.h"
 
 /* x, y: fraction of the window; r: fraction of its height */
 static const struct { float x, y, r; int button; } pad_buttons[] = {
@@ -9,7 +11,10 @@ static const struct { float x, y, r; int button; } pad_buttons[] = {
     { 0.74f, 0.12f, 0.08f, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
 };
 
-static SDL_Joystick *pad;
+static bool active;
+static int held[SDL_GAMEPAD_BUTTON_COUNT]; /* fingers on each button */
+static bool tapped[SDL_GAMEPAD_BUTTON_COUNT]; /* so a tap shorter than one frame still counts */
+static float stick_x, stick_y;
 static struct { SDL_FingerID id; int used, button; float x, y; } fingers[10];
 
 /* Called from the game's own event loop, never from Android's UI thread. */
@@ -20,7 +25,7 @@ void nw_touch_event(const SDL_Event *e)
         t != SDL_EVENT_FINGER_CANCELED) {
         return;
     }
-    if (!pad) return;
+    if (!active) return;
     int w = 16, h = 9;
     SDL_Window *win = SDL_GetWindowFromID(e->tfinger.windowID);
     if (win) SDL_GetWindowSize(win, &w, &h);
@@ -42,7 +47,8 @@ void nw_touch_event(const SDL_Event *e)
             float dx = (e->tfinger.x - pad_buttons[i].x) * w, dy = (e->tfinger.y - pad_buttons[i].y) * h;
             if (SDL_sqrtf(dx * dx + dy * dy) <= pad_buttons[i].r * h) {
                 fingers[slot].button = pad_buttons[i].button;
-                SDL_SetJoystickVirtualButton(pad, pad_buttons[i].button, true);
+                held[pad_buttons[i].button]++;
+                tapped[pad_buttons[i].button] = true;
             }
         }
     }
@@ -53,31 +59,41 @@ void nw_touch_event(const SDL_Event *e)
         float reach = 0.15f * h;
         float sx = up ? 0 : SDL_clamp((e->tfinger.x - fingers[slot].x) * w / reach, -1.0f, 1.0f);
         float sy = up ? 0 : SDL_clamp((e->tfinger.y - fingers[slot].y) * h / reach, -1.0f, 1.0f);
-        SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTX, (Sint16)(sx * 32767));
-        SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFTY, (Sint16)(sy * 32767));
+        stick_x = sx;
+        stick_y = sy;
     } else if (up && fingers[slot].button >= 0) {
-        SDL_SetJoystickVirtualButton(pad, fingers[slot].button, false);
+        held[fingers[slot].button]--;
     }
     if (up) fingers[slot].used = 0;
 }
 
 void nw_touch_init(void)
 {
-    SDL_VirtualJoystickDesc desc;
-    SDL_INIT_INTERFACE(&desc);
-    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
-    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
-    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
-    desc.name = "Touch controls";
-    SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
-    pad = id ? SDL_OpenJoystick(id) : NULL;
-    if (!pad) {
-        SDL_Log("touch controls: %s", SDL_GetError());
-        return;
+    active = true;
+}
+
+/* Adds the touch state to what the game reads this frame. */
+void nw_touch_apply(NwPadInput *in)
+{
+    static const struct { int button; uint16_t bit; } map[] = {
+        { SDL_GAMEPAD_BUTTON_SOUTH, NW_PAD_CROSS },      { SDL_GAMEPAD_BUTTON_WEST, NW_PAD_SQUARE },
+        { SDL_GAMEPAD_BUTTON_EAST, NW_PAD_CIRCLE },      { SDL_GAMEPAD_BUTTON_NORTH, NW_PAD_TRIANGLE },
+        { SDL_GAMEPAD_BUTTON_START, NW_PAD_START },      { SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, NW_PAD_L1 },
+        { SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, NW_PAD_R1 },
+    };
+    for (int i = 0; i < (int)SDL_arraysize(map); i++) {
+        if (held[map[i].button] > 0 || tapped[map[i].button]) in->buttons |= map[i].bit;
+        tapped[map[i].button] = false;
     }
-    /* triggers rest at the bottom of their range */
-    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
-    SDL_SetJoystickVirtualAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN);
+    if (stick_x != 0 || stick_y != 0) {
+        in->lx = (uint8_t)(128 + stick_x * 127);
+        in->ly = (uint8_t)(128 + stick_y * 127);
+    }
+    /* menus read the D-pad */
+    if (stick_x < -0.6f) in->buttons |= NW_PAD_LEFT;
+    if (stick_x > 0.6f) in->buttons |= NW_PAD_RIGHT;
+    if (stick_y < -0.6f) in->buttons |= NW_PAD_UP;
+    if (stick_y > 0.6f) in->buttons |= NW_PAD_DOWN;
 }
 
 /* Hollow squares drawn with scissored clears: no shaders or textures needed. */
@@ -93,7 +109,7 @@ void nw_touch_draw(SDL_Window *window)
     nw_u enable = (nw_u)SDL_GL_GetProcAddress("glEnable");
     nw_u disable = (nw_u)SDL_GL_GetProcAddress("glDisable");
     int w, h;
-    if (!pad || !SDL_GetWindowSizeInPixels(window, &w, &h)) return;
+    if (!active || !SDL_GetWindowSizeInPixels(window, &w, &h)) return;
     enable(0x0C11); /* GL_SCISSOR_TEST */
     for (int i = 0; i <= (int)SDL_arraysize(pad_buttons); i++) {
         static const float rgb[][3] = { {0.3f,0.5f,1}, {1,0.4f,0.8f}, {1,0.2f,0.2f}, {0.2f,1,0.4f},

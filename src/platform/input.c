@@ -326,6 +326,10 @@ void nw_input_poll(bool keyboard)
             nw_input_keys_used = true;
         }
     }
+#ifdef __ANDROID__
+    void nw_touch_apply(NwPadInput *in);
+    nw_touch_apply(&in);
+#endif
     nw_input_prompts();
     nw_input_sent = in;
     nw_pad_set(&in);
