@@ -116,6 +116,8 @@ static void nw_be_screenshot(void *user)
 }
 
 
+int nw_be_lite; /* Android quality mode 2: no shadow volumes */
+
 static const char nw_be_present_vs[] =
     NW_GLSL_HEADER
     "uniform vec4 u_rect;\n"
@@ -143,6 +145,10 @@ static const char nw_be_present_fs[] =
     "    vec2 p = v_pos - 0.5;\n"
     "    ivec2 i = ivec2(floor(p));\n"
     "    vec2 f = p - vec2(i);\n"
+#ifdef __ANDROID__
+    /* sharp bilinear: blend only across about one screen pixel at each texel edge */
+    "    f = clamp((f - 0.5) / min(fwidth(v_pos) * 1.0, vec2(1.0)) + 0.5, 0.0, 1.0);\n"
+#endif
     "    o_col = vec4(mix(mix(texel(i), texel(i + ivec2(1, 0)), f.x),\n"
     "                     mix(texel(i + ivec2(0, 1)), texel(i + ivec2(1, 1)), f.x), f.y), 1.0);\n"
     "}\n";
@@ -545,8 +551,6 @@ static void nw_be_target(const NwCmd *c)
     }
 }
 
-int nw_be_stat_copies, nw_be_stat_reused; /* per frame, for the Android log */
-
 /* The target itself is read from a copy, as a texture cannot be both. */
 static const NwVuTexture *nw_be_surf_tex(const NwSurf *surf, bool tcc)
 {
@@ -559,14 +563,9 @@ static const NwVuTexture *nw_be_surf_tex(const NwSurf *surf, bool tcc)
         return NULL;
     }
     if (s == nw_be.target) {
-#ifdef __ANDROID__
-        if (nw_be.copy.tex && nw_be.copy_of == s && nw_be.copy_run == nw_be.runs) {
-            nw_be_stat_reused++;
-            tex = (NwVuTexture){ .index = nw_be.copy.tex, .tcc = tcc, .surface = true };
-            return &tex;
+        if (nw_be_lite) { /* water and glass read the frame so far; lite draws them as plain tinted surfaces */
+            return NULL;
         }
-#endif
-        nw_be_stat_copies++;
         nw_be_surf_make(&nw_be.copy, 0, s->tw, s->th);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, nw_be_fbo(s));
         glBlitFramebuffer(0, 0, s->tw * s->n, s->th * s->n, 0, 0, s->tw * s->n, s->th * s->n, GL_COLOR_BUFFER_BIT,
@@ -586,16 +585,6 @@ static const NwVuTexture *nw_be_dst(void)
 {
     static NwVuTexture tex;
     NwBeSurf *s = nw_be.target;
-#ifdef __ANDROID__
-    /* Copying the whole target for every blended draw stalls tile-based GPUs, so reuse the copy taken earlier in
-     * this run. Blends then see the target as it was at the first one, which is slightly inexact. */
-    if (nw_be.copy.tex && nw_be.copy_of == s && nw_be.copy_run == nw_be.runs) {
-        nw_be_stat_reused++;
-        tex = (NwVuTexture){ .index = nw_be.copy.tex, .tcc = true, .surface = true };
-        return &tex;
-    }
-#endif
-    nw_be_stat_copies++;
     nw_be_surf_make(&nw_be.copy, 0, s->tw, s->th);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, nw_be_fbo(s));
     glBlitFramebuffer(0, 0, s->tw * s->n, s->th * s->n, 0, 0, s->tw * s->n, s->th * s->n, GL_COLOR_BUFFER_BIT,
@@ -655,6 +644,18 @@ static void nw_be_screen(const NwView *v, int width, int height, float out[16])
     memcpy(out, o.lv, sizeof(o.lv));
 }
 
+#ifdef __ANDROID__
+/* Water and glass sample the frame drawn so far, which costs a lot; on Android they are plain tinted surfaces. */
+static bool nw_be_reflective(const NwCmd *c, const NwSurf *surf)
+{
+    const NwVuProg *mpg = c->mpg;
+    NwVuProgram program = nw_vu_program(mpg ? mpg->name : NULL);
+    return (program == NW_VU_WATER || program == NW_VU_WATERUV || program == NW_VU_TRIGLASS ||
+            program == NW_VU_SKNGLASS) &&
+           nw_be.target && nw_be.target->addr == surf->addr;
+}
+#endif
+
 static NwVuMaterial nw_be_material(const NwPacket *p, const NwCmd *c, bool uvrow)
 {
     NwVuMaterial m = nw_be_default;
@@ -666,6 +667,11 @@ static NwVuMaterial nw_be_material(const NwPacket *p, const NwCmd *c, bool uvrow
         m.uvoff[1] = s->vu[1];
         m.uvoff[2] = uvrow ? (float)s->row[0] : 0.0f;
         m.uvoff[3] = uvrow ? (float)s->row[1] : 0.0f;
+#ifdef __ANDROID__
+        if (s->surf.addr && nw_be_reflective(c, &s->surf)) {
+            m.tex = NULL;
+        } else
+#endif
         m.tex = s->surf.addr ? nw_be_surf_tex(&s->surf, s->surf.tcc) : s->tex ? &s->tex->gl : NULL;
         m.state = s->gs;
     }
@@ -926,7 +932,7 @@ static void nw_be_silhouette_part(const NwPacket *p, const NwCmd *c, const float
 static void nw_be_silhouettes(const NwPacket *p)
 {
     nw_be.nsil = 0;
-    for (uint32_t i = 0; i < p->ncmds && nw_be.nsil < NW_BE_SILHOUETTES; i++) {
+    for (uint32_t i = 0; i < p->ncmds && nw_be.nsil < NW_BE_SILHOUETTES && !nw_be_lite; i++) {
         const NwCmd *q = &p->cmds[i];
         float proj[16];
         if (q->op != NW_CMD_VERTS || !q->silhouette || !nw_be_silhouette_proj(q, proj)) {
@@ -1010,10 +1016,10 @@ static void nw_be_tris(const NwPacket *p, const NwCmd *c)
     if (c->alpha) {
         m.state.alpha = (uint8_t)c->alpha;
     }
-    if (c->zclut && c->zclut <= p->nzcluts) {
+    if (c->zclut && c->zclut <= p->nzcluts && !nw_be_lite) {
         m.zclut = nw_be_zclut(&p->zcluts[c->zclut - 1]);
     }
-    if (c->exact) {
+    if (c->exact && !nw_be_lite) { /* lite: the plain GL blend, with no copy of the target */
         /* a draw that reads the target has its copy already */
         m.dst = m.tex && nw_be.copy.tex && m.tex->index == nw_be.copy.tex ? m.tex : nw_be_dst();
     }
@@ -1521,13 +1527,17 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
             nw_be_skin(p, c);
             break;
         case NW_CMD_VERTS:
-            nw_be_tris(p, c);
+            if (!nw_be_lite || (!c->stencil && !c->silhouette)) {
+                nw_be_tris(p, c);
+            }
             break;
         case NW_CMD_PARTICLES:
             nw_be_particles(p, c);
             break;
         case NW_CMD_VOLUMES:
-            nw_be_volumes(c);
+            if (!nw_be_lite) {
+                nw_be_volumes(c);
+            }
             break;
         case NW_CMD_WAVES:
             if (c->first < p->nwaves) {
