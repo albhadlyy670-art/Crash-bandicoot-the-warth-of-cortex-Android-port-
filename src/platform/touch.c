@@ -21,6 +21,11 @@ static float stick_x, stick_y;
 #define F1_X 0.5f /* opens and closes the port's menu */
 #define F1_Y 0.09f
 #define F1_R 0.07f
+#define Q_X 0.62f /* cycles the picture quality: smooth, sharp, sharp without shadow volumes */
+#define Q_Y 0.09f
+#define Q_R 0.07f
+extern int nw_video_quality_cycle(void);
+static int quality_mode;
 
 static void press_f1(SDL_WindowID window, bool down)
 {
@@ -64,6 +69,11 @@ void nw_touch_event(const SDL_Event *e)
         if (SDL_sqrtf(fx * fx + fy * fy) <= F1_R * h) {
             fingers[slot].button = -3;
             press_f1(e->tfinger.windowID, true);
+        }
+        float qx = (e->tfinger.x - Q_X) * w, qy = (e->tfinger.y - Q_Y) * h;
+        if (t == SDL_EVENT_FINGER_DOWN && SDL_sqrtf(qx * qx + qy * qy) <= Q_R * h) {
+            quality_mode = nw_video_quality_cycle();
+            fingers[slot].button = -3 - 1; /* nothing more on release */
         }
         for (int i = 0; i < (int)SDL_arraysize(pad_buttons); i++) {
             float dx = (e->tfinger.x - pad_buttons[i].x) * w, dy = (e->tfinger.y - pad_buttons[i].y) * h;
@@ -166,6 +176,15 @@ void nw_touch_draw(SDL_Window *window)
     color(0.9f, 0.9f, 0.9f, 1.0f);
     for (int i = -1; i <= 1; i++) {
         scissor(fx - fr, fy + i * fr * 2 / 3 - line, 2 * fr, 2 * line);
+        clear(0x4000);
+    }
+    /* Q: a ring with one, two or three dots for the quality mode */
+    color(0.6f, 0.9f, 1.0f, 1.0f);
+    int qxp = (int)(Q_X * w), qyp = (int)((1.0f - Q_Y) * h), qr = (int)(Q_R * 0.8f * h);
+    circle(scissor, clear, qxp, qyp, qr, qr - line, line);
+    for (int i = 0; i <= quality_mode; i++) {
+        int dot = qr / 4, dx = (int)((i - quality_mode * 0.5f) * dot * 3);
+        scissor(qxp + dx - dot, qyp - dot, 2 * dot, 2 * dot);
         clear(0x4000);
     }
     /* analog stick: base ring and a knob that follows the finger */
