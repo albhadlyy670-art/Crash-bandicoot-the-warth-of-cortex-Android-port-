@@ -35,7 +35,7 @@ reason = "The late revision (PAL v2.01, USA v1.01) beside PAL v1.03's code (NW_R
 
 [[concern]]
 name = "90-coop"
-reason = "A second crash: creature slot 8 is the port's player 2 (src/gameplay/coop.c), moved by the port instead of the AI."
+reason = "A second crash: creature slot 8 belongs to the port's other player (src/gameplay/coop.c), moved by the port instead of the AI, and the AI never takes that slot (not even through the cycling slot)."
 
 [[concern]]
 name = "95-load-bounds"
