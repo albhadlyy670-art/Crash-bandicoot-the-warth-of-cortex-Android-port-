@@ -86,7 +86,7 @@ static void nw_video_set(const NwSettings *s)
 }
 
 #ifdef __ANDROID__
-/* The touch Q button cycles: 0 smooth (PS2 size), 1 sharp (twice that), 2 sharp without shadow volumes. */
+/* The touch Q button toggles: 0 smooth (PS2 size, one dot), 1 sharp (twice that, gem reflections, two dots). */
 extern int nw_be_lite;
 static int nw_quality;
 static NwRenderOptions nw_last_options;
@@ -95,14 +95,14 @@ static void nw_video_quality_apply(void)
 {
     nw_last_options.scale = nw_quality ? 2 : 1;
     nw_last_options.msaa = 0;
-    nw_last_options.gems = false; /* the cut-stone gem reflections cost too much on a phone */
-    nw_be_lite = nw_quality == 2;
+    nw_last_options.gems = nw_quality == 1; /* gem reflections only where the phone has room for them */
+    nw_be_lite = 0;
     nw_backend_set_options(&nw_last_options);
 }
 
 int nw_video_quality_cycle(void)
 {
-    nw_quality = (nw_quality + 1) % 3;
+    nw_quality = (nw_quality + 1) % 2;
     nw_video_quality_apply();
     return nw_quality;
 }
