@@ -4,7 +4,7 @@
 
 #include "shim/shim.h"
 
-enum { K_BTN, K_STICK, K_F1, K_Q, K_EDIT };
+enum { K_BTN, K_STICK, K_F1, K_Q, K_EDIT, K_PERF };
 typedef struct Ctl {
     float x, y, r; /* centre as a fraction of the window, radius as a fraction of its height */
     int kind;
@@ -12,7 +12,7 @@ typedef struct Ctl {
     float c[3];
 } Ctl;
 
-#define NCTL 15
+#define NCTL 16
 #define EDIT_INDEX 14
 #define STICK_INDEX 11
 static const Ctl defaults[NCTL] = {
@@ -31,6 +31,7 @@ static const Ctl defaults[NCTL] = {
     { 0.45f, 0.09f, 0.07f, K_F1, 0, { 0.9f, 0.9f, 0.9f } },
     { 0.58f, 0.09f, 0.07f, K_Q, 0, { 0.6f, 0.9f, 1.0f } },
     { 0.32f, 0.09f, 0.07f, K_EDIT, 0, { 1.0f, 0.6f, 0.1f } },
+    { 0.45f, 0.27f, 0.07f, K_PERF, 0, { 0.5f, 1.0f, 0.5f } }, /* shows the speed overlay */
 };
 /* only while editing: smaller, bigger, back to the defaults */
 static const Ctl edit_ctl[3] = {
@@ -40,6 +41,7 @@ static const Ctl edit_ctl[3] = {
 };
 
 extern int nw_video_quality_cycle(void);
+extern int nw_perf_show;
 
 static Ctl ctl[NCTL];
 static bool active, editing;
@@ -198,6 +200,9 @@ void nw_touch_event(const SDL_Event *e)
             case K_Q:
                 quality_mode = nw_video_quality_cycle();
                 break;
+            case K_PERF:
+                nw_perf_show = !nw_perf_show;
+                break;
             }
         }
         return;
@@ -312,6 +317,8 @@ void nw_touch_draw(SDL_Window *window)
                 int dot = r / 4, dx = (int)((k - quality_mode * 0.5f) * dot * 3);
                 bar(scissor, clear, cx + dx, cy, dot, dot);
             }
+        } else if (c->kind == K_PERF) { /* three bars of different heights, filled when the overlay is on */
+            for (int k = -1; k <= 1; k++) bar(scissor, clear, cx + k * r / 3, cy, line * (nw_perf_show ? 3 : 1), r / 4 + (k + 1) * r / 8);
         } else if (c->kind == K_EDIT) { /* a filled centre while editing */
             bar(scissor, clear, cx, cy, editing ? r / 2 : r / 5, editing ? r / 2 : line);
         }
