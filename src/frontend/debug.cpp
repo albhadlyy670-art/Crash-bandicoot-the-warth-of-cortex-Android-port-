@@ -490,9 +490,50 @@ static void nw_debug_prompt_frame(void)
     }
 }
 
+#ifdef __ANDROID__
+extern "C" {
+extern double nw_perf_ms[4];
+extern unsigned nw_perf_n[5];
+extern int nw_perf_show;
+}
+
+/* The speed overlay: what the game and the phone are doing, and what limits the frame rate. */
+static void nw_perf_overlay(void)
+{
+    double shown = nw_perf_ms[0], game = nw_perf_ms[1], draw = nw_perf_ms[2], swap = nw_perf_ms[3];
+    const char *verdict = "full speed";
+    ImVec4 color(0.4f, 1.0f, 0.4f, 1.0f);
+    if (game < 54.0) {
+        verdict = "LIMIT: the game's own logic (processor)";
+        color = ImVec4(1.0f, 0.5f, 0.3f, 1.0f);
+    } else if (shown < 54.0) {
+        verdict = draw > swap ? "LIMIT: drawing calls (processor and driver)" : "LIMIT: the graphics chip (pixels, effects)";
+        color = ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
+    }
+    ImGuiIO &io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.1f, io.DisplaySize.y * 0.36f));
+    ImGui::SetNextWindowBgAlpha(0.55f);
+    ImGui::Begin("##perf", NULL,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
+                     ImGuiWindowFlags_NoSavedSettings);
+    ImGui::Text("shown %.0f fps   game %.0f fps   frame %.1f ms", shown, game, shown > 0.0 ? 1000.0 / shown : 0.0);
+    ImGui::Text("drawing %.1f ms   waiting for the screen %.1f ms", draw, swap);
+    ImGui::Text("draws %u   GL calls %u (skipped %u)   uniforms %u (skipped %u)", nw_perf_n[0], nw_perf_n[1],
+                nw_perf_n[2], nw_perf_n[3], nw_perf_n[4]);
+    ImGui::TextColored(color, "%s", verdict);
+    ImGui::End();
+}
+#endif
+
 void nw_debug_frame(void)
 {
-    if (!nw_debug.shown && !nw_debug.prompt) {
+#ifdef __ANDROID__
+    bool perf = nw_perf_show != 0 && nw_debug.init;
+#else
+    bool perf = false;
+#endif
+    if (!nw_debug.shown && !nw_debug.prompt && !perf) {
         return;
     }
     nw_ui_begin();
@@ -511,5 +552,10 @@ void nw_debug_frame(void)
     if (nw_debug.prompt) {
         nw_debug_prompt_frame();
     }
+#ifdef __ANDROID__
+    if (perf) {
+        nw_perf_overlay();
+    }
+#endif
     nw_ui_end();
 }
