@@ -147,7 +147,7 @@ static const char nw_be_present_fs[] =
     "    vec2 f = p - vec2(i);\n"
 #ifdef __ANDROID__
     /* sharp bilinear: blend only across about one screen pixel at each texel edge */
-    "    f = clamp((f - 0.5) / min(fwidth(v_pos) * 1.0, vec2(1.0)) + 0.5, 0.0, 1.0);\n"
+    "    f = clamp((f - 0.5) / min(fwidth(v_pos) * 1.6, vec2(1.0)) + 0.5, 0.0, 1.0);\n"
 #endif
     "    o_col = vec4(mix(mix(texel(i), texel(i + ivec2(1, 0)), f.x),\n"
     "                     mix(texel(i + ivec2(0, 1)), texel(i + ivec2(1, 1)), f.x), f.y), 1.0);\n"
