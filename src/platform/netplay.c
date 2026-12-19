@@ -104,7 +104,6 @@ static struct {
     uint64_t last_host_ms, last_scan_ms, last_announce_ms, last_ping_ms, last_progress_ms, last_join_req_ms,
         last_ip_ms, last_scan_request_ms, last_open_try_ms;
     bool tried_socket;
-    bool merge_guests; /* host co-op without a player 2: guests drive player 1 */
     NwPadInput host_pad; /* guest: the host's pad, for the host's Crash in this copy */
     bool host_pad_seen;
     uint64_t host_pad_ms;
@@ -659,7 +658,6 @@ void nw_netplay_init(void)
     nw_np.race_level = -1;
     nw_np.host_level = -1;
     nw_np.ping_ms = -1;
-    nw_np.merge_guests = true; /* until the game says a player 2 exists */
     nw_netplay_sanitize_name(nw_np.name, sizeof(nw_np.name), "Player");
     SDL_strlcpy(nw_np.status, "not connected", sizeof(nw_np.status));
 }
@@ -1010,6 +1008,17 @@ bool nw_netplay_other_pad(NwPadInput *out)
     return any;
 }
 
+bool nw_netplay_other_here(void)
+{
+    if (nw_np.mode != NW_NETPLAY_COOP) {
+        return false;
+    }
+    if (nw_np.role == NW_NETPLAY_HOST) {
+        return nw_np.ng > 0;
+    }
+    return nw_np.role == NW_NETPLAY_GUEST && !nw_np.joining;
+}
+
 const char *nw_netplay_other_name(void)
 {
     if (nw_np.role == NW_NETPLAY_HOST) {
@@ -1019,11 +1028,6 @@ const char *nw_netplay_other_name(void)
         return nw_np.host_name;
     }
     return "";
-}
-
-void nw_netplay_set_merge(bool merge)
-{
-    nw_np.merge_guests = merge;
 }
 
 /* The host's own pad goes to its guests, who drive it as their player 2. */
@@ -1052,9 +1056,10 @@ void nw_netplay_input(NwPadInput *in)
         nw_netplay_neutral_pad(in); /* nobody jumps the start */
         return;
     }
+    /* The local pad is never folded into anything: it is this phone's Crash, and
+     * the other player's Crash is moved by their own pad. */
     if (nw_np.role == NW_NETPLAY_HOST) {
         nw_netplay_send_input_host(in);
-        nw_netplay_merge(in, nw_np.now);
     } else if (!nw_np.joining) {
         nw_netplay_send_input(in, nw_np.now);
     }
@@ -1075,18 +1080,6 @@ void nw_netplay_send_input(const NwPadInput *in, uint64_t now_ms)
     p[6] = in->l2;
     p[7] = in->r2;
     nw_netplay_send_host(NW_NETPLAY_INPUT, p, sizeof(p));
-}
-
-void nw_netplay_merge(NwPadInput *in, uint64_t now_ms)
-{
-    if (!in || nw_np.role != NW_NETPLAY_HOST || nw_np.mode != NW_NETPLAY_COOP || !nw_np.merge_guests) {
-        return;
-    }
-    for (int i = 0; i < nw_np.ng; i++) {
-        if (nw_np.guests[i].has_pad && now_ms - nw_np.guests[i].pad_ms <= NW_NETPLAY_INPUT_FRESH_MS) {
-            nw_netplay_merge_pad(in, &nw_np.guests[i].pad, in);
-        }
-    }
 }
 
 void nw_netplay_neutral(NwPadInput *in)

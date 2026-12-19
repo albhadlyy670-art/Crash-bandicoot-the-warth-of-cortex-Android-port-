@@ -114,9 +114,9 @@ guests load it when they join or when the host changes level.
 
 The camera is the game's single camera and it follows the Crash in *your* hands, so nothing pans away from you:
 the other player's Crash is leashed to yours, and when it is left behind or knocked out it comes back beside you
-(its deaths cost nobody a life). On both screens the two Crashes are the level's character, Crash (or Coco in her
-levels): the game loads one. Co-op needs an on-foot level; in the hub and in the vehicles there is no second
-Crash and the guest's pad moves Crash 1 instead, so nobody is left out.
+(its deaths cost nobody a life). Each phone's own Crash is the level's Crash, and the other player's is Crash too
+(Coco beside Crash when the level loaded her, so the two are easy to tell apart). Co-op needs an on-foot level:
+in the hub and in the vehicles there is no second Crash, and each phone just plays its own.
 
 More than one guest shares the second Crash: their pads are merged (buttons together, triggers at the harder
 press, the stick that is pushed wins, two opposite pushes cancel).
