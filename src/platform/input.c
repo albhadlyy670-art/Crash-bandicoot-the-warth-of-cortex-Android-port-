@@ -341,12 +341,11 @@ void nw_input_poll(bool keyboard)
      * merged into this phone's Crash instead, so that player still drives. */
     {
         NwPadInput other;
-        bool has_other = nw_netplay_other_pad(&other);
-        bool coop = has_other && nw_netplay_mode() == NW_NETPLAY_COOP &&
-                    nw_netplay_role() != NW_NETPLAY_OFF;
-        nw_coop_want(coop);
-        nw_coop_set_input(coop ? &other : NULL);
-        nw_netplay_set_merge(has_other && !nw_coop_running());
+        bool here = nw_netplay_other_here();
+        nw_coop_want(here);
+        /* Their pad moves their Crash; ours moves ours, always. A pad that has
+         * not arrived yet is not a pad (their Crash stands still for a moment). */
+        nw_coop_set_input(nw_netplay_other_pad(&other) ? &other : NULL);
     }
     nw_netplay_input(&in); /* the host sends its pad, a joined guest sends ours */
     nw_input_sent = in;

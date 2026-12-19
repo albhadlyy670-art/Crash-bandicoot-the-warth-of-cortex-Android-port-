@@ -15,6 +15,7 @@
 #define NUWORLD_GAMEPLAY_COOP_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #include "shim/shim.h"
 
@@ -30,6 +31,12 @@ const NwPadInput *nw_coop_input(void);
 void nw_coop_set_input(const NwPadInput *in);
 /* True when the other player's Crash exists in the level right now. */
 bool nw_coop_running(void);
+/* One line on why it is there or not ("on (slot 8, Coco, their pad)"): for the
+ * menu and the log, so a player can say what the game thinks. */
+void nw_coop_report(char *out, size_t size);
+/* Called while this phone's Crash is drawn: draws the other player's Crash
+ * where the engine's own creature batch does not (see the .c file). */
+void nw_coop_draw_other(void);
 
 /* --- Called by the game code (port/patches/90-coop) --- */
 /* That Character[] slot is player 2's: no AI, no slot reuse, no removal. */

@@ -111,9 +111,9 @@ bool nw_netplay_coop_host(void);
 bool nw_netplay_other_pad(NwPadInput *out);
 /* The other player's name ("" while nobody else is here). */
 const char *nw_netplay_other_name(void);
-/* true: the other player's pad is also merged into this phone's Crash (the old
- * shared-Crash co-op, for when the second Crash cannot exist). */
-void nw_netplay_set_merge(bool merge);
+/* True while somebody else is in this co-op game (a guest on the host, the host
+ * on a guest), whether or not their pad is arriving this instant. */
+bool nw_netplay_other_here(void);
 /* The input seam (platform/input.c): the host sends its own pad to its guests,
  * a joined guest sends its pad to the host, and everyone waits out a race
  * countdown. The local pad always stays live: it is this phone's Crash. No-op
@@ -121,9 +121,6 @@ void nw_netplay_set_merge(bool merge);
 void nw_netplay_input(NwPadInput *in);
 /* Guest co-op: stream this frame's pad to the host. */
 void nw_netplay_send_input(const NwPadInput *in, uint64_t now_ms);
-/* Host co-op fallback: merge fresh guest pads into the local one (only when the
- * other player has no Crash of their own in this copy). */
-void nw_netplay_merge(NwPadInput *in, uint64_t now_ms);
 void nw_netplay_neutral(NwPadInput *in);
 
 NwNetplayRole nw_netplay_role(void);

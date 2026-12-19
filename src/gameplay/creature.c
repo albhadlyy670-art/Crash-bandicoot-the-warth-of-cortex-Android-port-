@@ -4,6 +4,7 @@
 #include "game/creature.retail.h"
 #include "gameplay/airindicator.h"
 #include "gameplay/bosscut.h"
+#include "gameplay/coop.h"
 #include "gameplay/fixes.h"
 #include "gameplay/gems.h"
 #include "gameplay/ground.h"
@@ -63,5 +64,6 @@ void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
         nw_air_indicator_draw(c);
         nw_crunch_draw();
         nw_hitboxes_draw();
+        nw_coop_draw_other(); /* the other player's Crash, where the engine skips it */
     }
 }

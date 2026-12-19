@@ -1,6 +1,7 @@
 #include "gameplay/coop.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "game/creature.h"
@@ -12,14 +13,21 @@ extern s32 Level;
 extern s32 VEHICLECONTROL;
 extern s32 PLAYERCOUNT;
 extern struct nupad_s *Pad[];
+/* The level's data and the flags the engine's own creature draw depends on. */
+extern struct ldata_s *LDATA;
+extern s32 level_part_2;
+extern int cut_on;
+extern int DRAWCREATUREHACK;
 
 /* Distance the other player's Crash may wander from this phone's before it is
  * brought back (the camera is the game's own, on this phone's Crash) and how
  * long it may stay there. */
 #define NW_COOP_LEASH 34.0f
 #define NW_COOP_LEASH_FRAMES 90
-/* Frames between spawns the level refused (a character whose model is missing). */
-#define NW_COOP_SPAWN_DELAY 60
+/* Frames between spawns the level refused (its object pool is full, or the
+ * character's model is not loaded yet): short, so the second Crash arrives as
+ * soon as the level can take it. */
+#define NW_COOP_SPAWN_DELAY 10
 /* The highest level id the game plays as a level (0x23 on are the title, the hub,
  * the game over screen and the space hub). */
 #define NW_COOP_LAST_LEVEL 0x22
@@ -33,6 +41,7 @@ static u32 nw_coop_pad_buttons;
 static s32 nw_coop_blocked;
 static s32 nw_coop_away;
 static bool nw_coop_live;
+static s32 nw_coop_refused; /* spawns the game refused, for the log */
 
 static struct creature_s *nw_coop_p1(void)
 {
@@ -80,28 +89,54 @@ static void nw_coop_place(struct creature_s *c)
     c->obj.shadow = 2000000.0f; /* no ground yet: the move finds it */
     c->obj.xz_distance = 0.0f;
     ResetPlayerMoves(c);
-    c->obj.anim.action = 0x22;
-    c->obj.anim.oldaction = 0x22;
-    c->obj.anim.newaction = 0x22;
+    /* Keep the action AddCreature picked: it is one this model has an animation
+     * for (not every character has 0x22, the idle). */
+    c->obj.anim.oldaction = c->obj.anim.action;
+    c->obj.anim.newaction = c->obj.anim.action;
     c->obj.anim.anim_time = 0.0f;
 }
 
 static bool nw_coop_spawn(void)
 {
     struct creature_s *c = nw_coop_p2(), *p = nw_coop_p1();
-    /* The same character this phone's player is: Crash, or Coco in her levels,
-     * so the model and its animation bank are the ones the level loaded. The
-     * level only loads one, so both players are that character. */
-    if (AddCreature(p->obj.character, NW_COOP_SLOT, -1) == 0) {
+    s32 character = p->obj.character;
+    /* The other player is the character the level loaded for this phone's one,
+     * unless it loaded both: then the second one (Coco beside Crash) so the two
+     * players can tell which Crash is theirs. */
+    if (character == 0 && CRemap[1] != -1) {
+        character = 1;
+    }
+    if (c->used != 0) {
+        return false;
+    }
+    if (CRemap[character] == -1) {
+        character = p->obj.character;
+    }
+    if (CRemap[character] == -1) {
+        if (nw_coop_refused < 3) {
+            nw_log_warn(NW_LOG_GAME, "coop: no model for character %d in this level", (int)character);
+        }
+        nw_coop_refused++;
+        return false;
+    }
+    if (AddCreature(character, NW_COOP_SLOT, -1) == 0) {
+        /* The level's object pool is full (64 objects) or the slot is busy: try
+         * again in a few frames rather than giving up for a second. */
+        if (nw_coop_refused < 3) {
+            nw_log_warn(NW_LOG_GAME, "coop: AddCreature(%d, %d) refused (model %d, slot used %d)",
+                        (int)character, NW_COOP_SLOT, (int)CRemap[character], (int)c->used);
+        }
+        nw_coop_refused++;
         return false;
     }
     if (c->obj.model == NULL) {
         RemoveCreature(c);
         return false;
     }
+    nw_coop_refused = 0;
     nw_coop_place(c);
     nw_log_info(NW_LOG_GAME, "coop: the other player in creature slot %d, character %d", NW_COOP_SLOT,
-                (int)p->obj.character);
+                (int)character);
     return true;
 }
 
@@ -183,6 +218,41 @@ bool nw_coop_running(void)
     return nw_coop_live;
 }
 
+void nw_coop_report(char *out, size_t size)
+{
+    struct creature_s *c = nw_coop_p2(), *p = nw_coop_p1();
+
+    if (out == NULL || size == 0) {
+        return;
+    }
+    if (!nw_coop_wanted_on) {
+        snprintf(out, size, "off (no other player)");
+        return;
+    }
+    if (nw_coop_live) {
+        snprintf(out, size, "on (slot %d, %s, %s)", NW_COOP_SLOT,
+                 c->obj.character == 1 ? "Coco" : "Crash", nw_coop_have_input ? "their pad" : "no pad yet");
+        return;
+    }
+    snprintf(out, size, "not yet (level %d, vehicle %d, you %d/%d, slot %d, their pad %d, refused %d)",
+             (int)Level, (int)VEHICLECONTROL, (int)p->used, (int)p->on, (int)c->used,
+             nw_coop_have_input ? 1 : 0, (int)nw_coop_refused);
+}
+
+void nw_coop_draw_other(void)
+{
+    /* The engine draws slots 1..8 in one batch, but only in a normal level, on
+     * a normal frame, outside a cutscene (game/main.c). Where it does not, this
+     * draws the other player's Crash so both players are always on screen. */
+    bool batch = level_part_2 == 0 && cut_on == 0 && DRAWCREATUREHACK != 0 && LDATA != NULL &&
+                 (LDATA->flags & 1) != 0;
+
+    if (!nw_coop_live || batch) {
+        return;
+    }
+    DrawCreatures(nw_coop_p2(), 1, 1, 1);
+}
+
 int nw_coop_slot(int slot)
 {
     /* Claimed whether or not player 2 exists right now, so the AI never takes
@@ -194,7 +264,7 @@ void nw_coop_frame(void)
 {
     struct creature_s *c = nw_coop_p2();
 
-    if (!nw_coop_wanted_on || !nw_coop_have_input || !nw_coop_level_ok()) {
+    if (!nw_coop_wanted_on || !nw_coop_level_ok()) {
         if (c->used != 0) {
             RemoveCreature(c);
             nw_log_info(NW_LOG_GAME, "coop: the other player gone (level %d, vehicle %d, pad %d)", (int)Level,
@@ -202,7 +272,7 @@ void nw_coop_frame(void)
         }
         nw_coop_live = false;
         nw_coop_away = 0;
-        nw_coop_blocked = NW_COOP_SPAWN_DELAY;
+        nw_coop_blocked = 0;
         return;
     }
     if (c->used == 0) {
@@ -218,7 +288,9 @@ void nw_coop_frame(void)
         }
     }
     nw_coop_live = true;
-    nw_coop_pad_from(&nw_coop_pad_in);
+    /* A pad still on its way leaves the other Crash standing there, not gone:
+     * it is the same level, and they are about to move it. */
+    nw_coop_pad_from(nw_coop_have_input ? &nw_coop_pad_in : NULL);
 
     c->obj.pos_adjusted = 0;
     c->obj.got_shadow = 0;
