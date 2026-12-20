@@ -1434,6 +1434,8 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         { /* once a second: where the frame time goes, for the overlay (touch P button) and every 3 s the log */
             extern double nw_perf_ms[5], nw_gpu_timer_take(void);
             extern unsigned nw_perf_n[12], nw_perf_stat[12];
+            extern unsigned long long nw_perf_ticks[3];
+            extern double nw_perf_gl_ms[3];
             static Uint64 since, draw, swap, seq0;
             static int frames, windows;
             Uint64 now = SDL_GetTicksNS(), seq = perf_p ? perf_p->seq : seq0;
@@ -1447,6 +1449,10 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
                 nw_perf_ms[2] = draw / 1e6 / frames;
                 nw_perf_ms[3] = swap / 1e6 / frames;
                 nw_perf_ms[4] = nw_gpu_timer_take();
+                for (int i = 0; i < 3; i++) {
+                    nw_perf_gl_ms[i] = (double)nw_perf_ticks[i] * 1000.0 / (double)SDL_GetPerformanceFrequency() / frames;
+                    nw_perf_ticks[i] = 0;
+                }
                 for (int i = 0; i < 12; i++) {
                     nw_perf_n[i] = nw_perf_stat[i] / (unsigned)frames;
                     nw_perf_stat[i] = 0;
