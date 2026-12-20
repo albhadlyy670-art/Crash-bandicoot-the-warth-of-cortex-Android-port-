@@ -1411,6 +1411,8 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         int width, height;
         nw_display_size(platform.window, &width, &height);
 #ifdef __ANDROID__
+        void nw_gpu_timer_begin(void);
+        nw_gpu_timer_begin();
         Uint64 perf_a = SDL_GetTicksNS();
         const NwPacket *perf_p =
 #endif
@@ -1424,12 +1426,14 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_touch_draw(platform.window);
         void nw_gl_state_reset(void);
         nw_gl_state_reset(); /* the overlay drew with GL behind the cache */
+        void nw_gpu_timer_end(void);
+        nw_gpu_timer_end();
 #endif
         SDL_GL_SwapWindow(platform.window);
 #ifdef __ANDROID__
         { /* once a second: where the frame time goes, for the overlay (touch P button) and every 3 s the log */
-            extern double nw_perf_ms[4];
-            extern unsigned nw_perf_n[5], nw_perf_stat[5];
+            extern double nw_perf_ms[5], nw_gpu_timer_take(void);
+            extern unsigned nw_perf_n[12], nw_perf_stat[12];
             static Uint64 since, draw, swap, seq0;
             static int frames, windows;
             Uint64 now = SDL_GetTicksNS(), seq = perf_p ? perf_p->seq : seq0;
@@ -1442,19 +1446,22 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
                 nw_perf_ms[1] = (double)(seq - seq0) / secs;
                 nw_perf_ms[2] = draw / 1e6 / frames;
                 nw_perf_ms[3] = swap / 1e6 / frames;
-                for (int i = 0; i < 5; i++) {
+                nw_perf_ms[4] = nw_gpu_timer_take();
+                for (int i = 0; i < 12; i++) {
                     nw_perf_n[i] = nw_perf_stat[i] / (unsigned)frames;
                     nw_perf_stat[i] = 0;
                 }
                 if (++windows % 3 == 0) {
                     const unsigned char *(*get)(unsigned int) =
                         (const unsigned char *(*)(unsigned int))SDL_GL_GetProcAddress("glGetString");
-                    char line[300]; /* to logcat directly: the game redirects SDL_Log */
+                    char line[600]; /* to logcat directly: the game redirects SDL_Log */
                     SDL_snprintf(line, sizeof(line),
                                  "PERF %dx%d shown %.1f fps, game %.1f fps, draw %.1f ms, swap %.1f ms, draws %u, "
-                                 "gl calls %u (skipped %u), uniforms %u (skipped %u), gpu %s",
+                                 "gl calls %u (skipped %u), uniforms %u (skipped %u), fbo switches %u, blits %u, clears %u, "
+                                 "tex uploads %u, buffer uploads %u (%u KB), gpu time %.1f ms, gpu %s",
                                  width, height, nw_perf_ms[0], nw_perf_ms[1], nw_perf_ms[2], nw_perf_ms[3],
-                                 nw_perf_n[0], nw_perf_n[1], nw_perf_n[2], nw_perf_n[3], nw_perf_n[4],
+                                 nw_perf_n[0], nw_perf_n[1], nw_perf_n[2], nw_perf_n[3], nw_perf_n[4], nw_perf_n[5],
+                                 nw_perf_n[6], nw_perf_n[7], nw_perf_n[8], nw_perf_n[9], nw_perf_n[10], nw_perf_ms[4],
                                  (const char *)get(0x1F01));
                     SDL_GetDefaultLogOutputFunction()(NULL, SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_INFO, line);
                 }
