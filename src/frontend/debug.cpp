@@ -496,6 +496,7 @@ extern "C" {
 extern double nw_perf_ms[5];
 extern unsigned nw_perf_n[12];
 extern int nw_perf_show;
+extern double nw_perf_gl_ms[3];
 }
 
 /* The speed overlay: what the game and the phone are doing, and what limits the frame rate. */
@@ -544,6 +545,8 @@ static void nw_perf_overlay(void)
         ImGui::Text("chip n/a   framebuffer switches %u   blits %u   clears %u", nw_perf_n[5], nw_perf_n[6], nw_perf_n[7]);
     }
     ImGui::Text("texture uploads %u   buffer uploads %u (%u KB)", nw_perf_n[8], nw_perf_n[9], nw_perf_n[10]);
+    ImGui::Text("time inside GL calls: draws %.1f ms   shader values %.1f ms   framebuffers %.1f ms", nw_perf_gl_ms[0],
+                nw_perf_gl_ms[1], nw_perf_gl_ms[2]);
     ImGui::TextColored(color, "%s", verdict);
     ImGui::End();
 }
