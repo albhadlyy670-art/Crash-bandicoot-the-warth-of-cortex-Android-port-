@@ -13,6 +13,11 @@ extern s32 Level;
 extern s32 VEHICLECONTROL;
 extern s32 PLAYERCOUNT;
 extern struct nupad_s *Pad[];
+/* The lights the engine gives every creature it moves (ProcessCreatures): a
+ * creature without them is drawn black, which the other player's would be. */
+extern s32 USELIGHTS;
+extern s32 LIGHTCREATURES;
+void GetLights(struct nuvec_s *pos, struct Nearest_Light_s *lights, s32 mode);
 /* The level's data and the flags the engine's own creature draw depends on. */
 extern struct ldata_s *LDATA;
 extern s32 level_part_2;
@@ -23,6 +28,9 @@ extern int DRAWCREATUREHACK;
  * brought back (the camera is the game's own, on this phone's Crash) and how
  * long it may stay there. */
 #define NW_COOP_LEASH 34.0f
+/* How far to the side the other player's Crash is put when it comes back, so it
+ * never stands inside this phone's Crash and hides it. */
+#define NW_COOP_SIDE 1.6f
 #define NW_COOP_LEASH_FRAMES 90
 /* Frames between spawns the level refused (its object pool is full, or the
  * character's model is not loaded yet): short, so the second Crash arrives as
@@ -78,6 +86,7 @@ static void nw_coop_place(struct creature_s *c)
     struct creature_s *p = nw_coop_p1();
     memset(&c->obj.mom, 0, sizeof(c->obj.mom));
     c->obj.pos = p->obj.pos;
+    c->obj.pos.x += NW_COOP_SIDE;
     c->obj.pos.y += 2.0f;
     c->obj.oldpos = c->obj.pos;
     c->obj.startpos = c->obj.pos;
@@ -234,8 +243,8 @@ void nw_coop_report(char *out, size_t size)
                  c->obj.character == 1 ? "Coco" : "Crash", nw_coop_have_input ? "their pad" : "no pad yet");
         return;
     }
-    snprintf(out, size, "not yet (level %d, vehicle %d, you %d/%d, slot %d, their pad %d, refused %d)",
-             (int)Level, (int)VEHICLECONTROL, (int)p->used, (int)p->on, (int)c->used,
+    snprintf(out, size, "not yet (level %d, vehicle %d, you %d/%d dead %d, slot %d, their pad %d, refused %d)",
+             (int)Level, (int)VEHICLECONTROL, (int)p->used, (int)p->on, (int)p->obj.dead, (int)c->used,
              nw_coop_have_input ? 1 : 0, (int)nw_coop_refused);
 }
 
@@ -296,6 +305,15 @@ void nw_coop_frame(void)
     c->obj.got_shadow = 0;
     c->obj.old_SCALE = c->obj.SCALE;
     MovePlayer(c, &nw_coop_pad);
+    /* The lights are what the AI loop would have gathered for it: without them
+     * the model is drawn as a black silhouette. */
+    if ((USELIGHTS != 0) && (LIGHTCREATURES != 0)) {
+        struct nuvec_s pos;
+        pos.x = c->obj.pos.x;
+        pos.y = c->obj.pos.y + (c->obj.bot + c->obj.top) * c->obj.SCALE * 0.5f;
+        pos.z = c->obj.pos.z;
+        GetLights(&pos, &c->lights, 1);
+    }
 
     if (c->obj.dead == 1) {
         c->obj.scale = 1.0f - c->obj.die_time / c->obj.die_duration;
