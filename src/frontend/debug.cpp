@@ -516,7 +516,13 @@ static void nw_perf_overlay(void)
                           gpu > draw ? gpu : draw, gpu > draw ? draw : gpu);
             verdict = verdict_text;
         } else {
-            verdict = draw > swap ? "LIMIT: drawing calls (processor and driver)" : "LIMIT: the graphics chip (pixels, effects)";
+            double frame = shown > 0.0 ? 1000.0 / shown : 0.0;
+            if (draw > 0.4 * frame && swap > 0.25 * frame) {
+                snprintf(verdict_text, sizeof(verdict_text), "LIMIT: both - processor %.0f ms, then chip wait %.0f ms", draw, swap);
+                verdict = verdict_text;
+            } else {
+                verdict = draw > swap ? "LIMIT: drawing calls (processor and driver)" : "LIMIT: the graphics chip (pixels, effects)";
+            }
         }
         color = ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
     }
