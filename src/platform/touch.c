@@ -259,81 +259,206 @@ void nw_touch_apply(NwPadInput *in)
     if (stick_y > 0.6f) in->buttons |= NW_PAD_DOWN;
 }
 
-/* Rings and discs out of thin scissored rows: no shaders or textures needed. */
-typedef void (*nw_box4)(int, int, int, int);
-typedef void (*nw_rgba)(float, float, float, float);
-typedef void (*nw_u)(unsigned int);
+/* The controls are drawn as one batch of triangles: one buffer upload and one draw call a frame. */
+typedef struct Vert {
+    float x, y;
+    uint8_t r, g, b, a;
+} Vert;
+#define MAX_VERTS 12288
+static Vert verts[MAX_VERTS];
+static int nverts;
+static uint8_t cur[4];
 
-static void circle(nw_box4 scissor, nw_u clear, int cx, int cy, int outer, int inner, int row)
+static void put(float x, float y)
 {
-    for (int y = -outer; y < outer; y += row) {
-        float m = y + row * 0.5f;
-        int a = (int)SDL_sqrtf(SDL_max((float)outer * outer - m * m, 0.0f));
-        int b = (int)SDL_sqrtf(SDL_max((float)inner * inner - m * m, 0.0f));
-        if (b > 0) {
-            scissor(cx - a, cy + y, a - b, row);
-            clear(0x4000);
-            scissor(cx + b, cy + y, a - b, row);
-        } else {
-            scissor(cx - a, cy + y, 2 * a, row);
-        }
-        clear(0x4000); /* GL_COLOR_BUFFER_BIT */
+    if (nverts < MAX_VERTS) verts[nverts++] = (Vert){ x, y, cur[0], cur[1], cur[2], cur[3] };
+}
+static void quad(float cx, float cy, float hw, float hh)
+{
+    put(cx - hw, cy - hh); put(cx + hw, cy - hh); put(cx - hw, cy + hh);
+    put(cx + hw, cy - hh); put(cx + hw, cy + hh); put(cx - hw, cy + hh);
+}
+#define SEGMENTS 40
+static void ring(float cx, float cy, float outer, float inner)
+{
+    for (int i = 0; i < SEGMENTS; i++) {
+        float a0 = (float)i * 6.2831853f / SEGMENTS, a1 = (float)(i + 1) * 6.2831853f / SEGMENTS;
+        float c0 = SDL_cosf(a0), s0 = SDL_sinf(a0), c1 = SDL_cosf(a1), s1 = SDL_sinf(a1);
+        put(cx + c0 * outer, cy + s0 * outer); put(cx + c1 * outer, cy + s1 * outer); put(cx + c0 * inner, cy + s0 * inner);
+        put(cx + c1 * outer, cy + s1 * outer); put(cx + c1 * inner, cy + s1 * inner); put(cx + c0 * inner, cy + s0 * inner);
     }
 }
-
-static void bar(nw_box4 scissor, nw_u clear, int cx, int cy, int hw, int hh)
+static void disc(float cx, float cy, float r)
 {
-    scissor(cx - hw, cy - hh, 2 * hw, 2 * hh);
-    clear(0x4000);
+    for (int i = 0; i < SEGMENTS; i++) {
+        float a0 = (float)i * 6.2831853f / SEGMENTS, a1 = (float)(i + 1) * 6.2831853f / SEGMENTS;
+        put(cx, cy); put(cx + SDL_cosf(a0) * r, cy + SDL_sinf(a0) * r); put(cx + SDL_cosf(a1) * r, cy + SDL_sinf(a1) * r);
+    }
+}
+static void colour(const float c[3])
+{
+    cur[0] = (uint8_t)(c[0] * 255.0f); cur[1] = (uint8_t)(c[1] * 255.0f); cur[2] = (uint8_t)(c[2] * 255.0f); cur[3] = 255;
+}
+
+/* GL entry points, fetched once */
+typedef unsigned (*fn_u_u)(unsigned);
+typedef void (*fn_v_u)(unsigned);
+typedef void (*fn_v_uu)(unsigned, unsigned);
+static struct {
+    bool ready, failed;
+    unsigned program, vao, vbo;
+    int size_location;
+    unsigned (*CreateShader)(unsigned);
+    void (*ShaderSource)(unsigned, int, const char *const *, const int *);
+    void (*CompileShader)(unsigned);
+    unsigned (*CreateProgram)(void);
+    void (*AttachShader)(unsigned, unsigned);
+    void (*LinkProgram)(unsigned);
+    void (*GetProgramiv)(unsigned, unsigned, int *);
+    int (*GetUniformLocation)(unsigned, const char *);
+    void (*UseProgram)(unsigned);
+    void (*Uniform2f)(int, float, float);
+    void (*GenBuffers)(int, unsigned *);
+    void (*BindBuffer)(unsigned, unsigned);
+    void (*BufferData)(unsigned, long, const void *, unsigned);
+    void (*GenVertexArrays)(int, unsigned *);
+    void (*BindVertexArray)(unsigned);
+    void (*EnableVertexAttribArray)(unsigned);
+    void (*VertexAttribPointer)(unsigned, int, unsigned, unsigned char, int, const void *);
+    void (*DrawArrays)(unsigned, int, int);
+    void (*GetIntegerv)(unsigned, int *);
+    unsigned char (*IsEnabled)(unsigned);
+    void (*Enable)(unsigned);
+    void (*Disable)(unsigned);
+    void (*Viewport)(int, int, int, int);
+} gl;
+
+static bool gl_start(void)
+{
+    if (gl.ready || gl.failed) return gl.ready;
+#define LOAD(field, name) gl.field = (void *)SDL_GL_GetProcAddress(name)
+    LOAD(CreateShader, "glCreateShader"); LOAD(ShaderSource, "glShaderSource"); LOAD(CompileShader, "glCompileShader");
+    LOAD(CreateProgram, "glCreateProgram"); LOAD(AttachShader, "glAttachShader"); LOAD(LinkProgram, "glLinkProgram");
+    LOAD(GetProgramiv, "glGetProgramiv"); LOAD(GetUniformLocation, "glGetUniformLocation"); LOAD(UseProgram, "glUseProgram");
+    LOAD(Uniform2f, "glUniform2f"); LOAD(GenBuffers, "glGenBuffers"); LOAD(BindBuffer, "glBindBuffer");
+    LOAD(BufferData, "glBufferData"); LOAD(GenVertexArrays, "glGenVertexArrays"); LOAD(BindVertexArray, "glBindVertexArray");
+    LOAD(EnableVertexAttribArray, "glEnableVertexAttribArray"); LOAD(VertexAttribPointer, "glVertexAttribPointer");
+    LOAD(DrawArrays, "glDrawArrays"); LOAD(GetIntegerv, "glGetIntegerv"); LOAD(IsEnabled, "glIsEnabled");
+    LOAD(Enable, "glEnable"); LOAD(Disable, "glDisable"); LOAD(Viewport, "glViewport");
+#undef LOAD
+    static const char *vs =
+        "#version 300 es\n"
+        "layout(location = 0) in vec2 a_pos;\n"
+        "layout(location = 1) in vec4 a_col;\n"
+        "uniform vec2 u_size;\n"
+        "out vec4 v_col;\n"
+        "void main() {\n"
+        "  v_col = a_col;\n"
+        "  gl_Position = vec4(a_pos.x / u_size.x * 2.0 - 1.0, 1.0 - a_pos.y / u_size.y * 2.0, 0.0, 1.0);\n"
+        "}\n";
+    static const char *fs =
+        "#version 300 es\n"
+        "precision mediump float;\n"
+        "in vec4 v_col;\n"
+        "out vec4 o_col;\n"
+        "void main() { o_col = v_col; }\n";
+    unsigned v = gl.CreateShader(0x8B31), f = gl.CreateShader(0x8B30); /* vertex, fragment */
+    gl.ShaderSource(v, 1, &vs, NULL);
+    gl.CompileShader(v);
+    gl.ShaderSource(f, 1, &fs, NULL);
+    gl.CompileShader(f);
+    gl.program = gl.CreateProgram();
+    gl.AttachShader(gl.program, v);
+    gl.AttachShader(gl.program, f);
+    gl.LinkProgram(gl.program);
+    int linked = 0;
+    gl.GetProgramiv(gl.program, 0x8B82, &linked); /* GL_LINK_STATUS */
+    if (!linked) {
+        gl.failed = true;
+        return false;
+    }
+    gl.size_location = gl.GetUniformLocation(gl.program, "u_size");
+    gl.GenVertexArrays(1, &gl.vao);
+    gl.GenBuffers(1, &gl.vbo);
+    gl.BindVertexArray(gl.vao);
+    gl.BindBuffer(0x8892, gl.vbo); /* GL_ARRAY_BUFFER */
+    gl.EnableVertexAttribArray(0);
+    gl.VertexAttribPointer(0, 2, 0x1406, 0, sizeof(Vert), (const void *)0); /* GL_FLOAT */
+    gl.EnableVertexAttribArray(1);
+    gl.VertexAttribPointer(1, 4, 0x1401, 1, sizeof(Vert), (const void *)8); /* GL_UNSIGNED_BYTE, normalized */
+    gl.ready = true;
+    return true;
 }
 
 void nw_touch_draw(SDL_Window *window)
 {
-    nw_box4 scissor = (nw_box4)SDL_GL_GetProcAddress("glScissor");
-    nw_rgba color = (nw_rgba)SDL_GL_GetProcAddress("glClearColor");
-    nw_u clear = (nw_u)SDL_GL_GetProcAddress("glClear");
-    nw_u enable = (nw_u)SDL_GL_GetProcAddress("glEnable");
-    nw_u disable = (nw_u)SDL_GL_GetProcAddress("glDisable");
     int w, h;
-    if (!active || !SDL_GetWindowSizeInPixels(window, &w, &h)) return;
-    enable(0x0C11); /* GL_SCISSOR_TEST */
-    int line = h / 180 + 1;
+    if (!active || !SDL_GetWindowSizeInPixels(window, &w, &h) || !gl_start()) return;
+    nverts = 0;
+    float line = SDL_max(2.0f, (float)h / 150.0f);
     for (int i = 0; i < NCTL; i++) {
         const Ctl *c = &ctl[i];
-        int cx = (int)(c->x * w), cy = (int)((1.0f - c->y) * h);
-        int r = (int)(c->r * (c->kind == K_BTN ? 0.8f : c->kind == K_STICK ? 1.0f : 0.8f) * h);
-        color(c->c[0], c->c[1], c->c[2], 1.0f);
+        float cx = c->x * w, cy = c->y * h;
+        float r = c->r * (c->kind == K_STICK ? 1.0f : 0.8f) * h;
+        colour(c->c);
         if (c->kind == K_STICK) {
             float len = SDL_sqrtf(stick_x * stick_x + stick_y * stick_y), fit = len > 1.0f ? 1.0f / len : 1.0f;
-            circle(scissor, clear, cx, cy, r, r - 2 * line, line);
-            circle(scissor, clear, cx + (int)(stick_x * fit * r), cy - (int)(stick_y * fit * r), r * 2 / 5, 0, line);
+            ring(cx, cy, r, r - 2 * line);
+            disc(cx + stick_x * fit * r, cy + stick_y * fit * r, r * 0.4f);
             continue;
         }
-        circle(scissor, clear, cx, cy, r, r - line, line);
+        ring(cx, cy, r, r - line);
         if (c->kind == K_F1) { /* three bars: the menu */
-            for (int k = -1; k <= 1; k++) bar(scissor, clear, cx, cy + k * r / 3, r / 2, line);
+            for (int k = -1; k <= 1; k++) quad(cx, cy + k * r / 3, r / 2, line * 0.6f);
         } else if (c->kind == K_Q) { /* one or two dots: the picture quality */
             for (int k = 0; k <= quality_mode; k++) {
-                int dot = r / 4, dx = (int)((k - quality_mode * 0.5f) * dot * 3);
-                bar(scissor, clear, cx + dx, cy, dot, dot);
+                float dot = r / 4, dx = (k - quality_mode * 0.5f) * dot * 3;
+                quad(cx + dx, cy, dot, dot);
             }
-        } else if (c->kind == K_PERF) { /* three bars of different heights, filled when the overlay is on */
-            for (int k = -1; k <= 1; k++) bar(scissor, clear, cx + k * r / 3, cy, line * (nw_perf_show ? 3 : 1), r / 4 + (k + 1) * r / 8);
+        } else if (c->kind == K_PERF) { /* three bars of different heights, thicker when the overlay is on */
+            for (int k = -1; k <= 1; k++) quad(cx + k * r / 3, cy, line * (nw_perf_show ? 1.5f : 0.6f), r / 4 + (k + 1) * r / 8);
         } else if (c->kind == K_EDIT) { /* a filled centre while editing */
-            bar(scissor, clear, cx, cy, editing ? r / 2 : r / 5, editing ? r / 2 : line);
+            quad(cx, cy, editing ? r / 2 : r / 5, editing ? r / 2 : line * 0.6f);
         }
-        if (editing && i == selected) circle(scissor, clear, cx, cy, r + 4 * line, r + 2 * line, line);
+        if (editing && i == selected) ring(cx, cy, r + 4 * line, r + 2 * line);
     }
     if (editing) {
         for (int i = 0; i < 3; i++) {
             const Ctl *c = &edit_ctl[i];
-            int cx = (int)(c->x * w), cy = (int)((1.0f - c->y) * h), r = (int)(c->r * 0.8f * h);
-            color(c->c[0], c->c[1], c->c[2], 1.0f);
-            circle(scissor, clear, cx, cy, r, r - line, line);
-            bar(scissor, clear, cx, cy, r / 2, line); /* the bar of + and - */
-            if (i == 0) bar(scissor, clear, cx, cy, line, r / 2); /* + */
-            if (i == 2) bar(scissor, clear, cx, cy, r / 3, r / 3); /* reset: a filled square */
+            float cx = c->x * w, cy = c->y * h, r = c->r * 0.8f * h;
+            colour(c->c);
+            ring(cx, cy, r, r - line);
+            quad(cx, cy, r / 2, line * 0.6f); /* the bar of + and - */
+            if (i == 0) quad(cx, cy, line * 0.6f, r / 2); /* + */
+            if (i == 2) quad(cx, cy, r / 3, r / 3); /* reset: a filled square */
         }
     }
-    disable(0x0C11);
+    if (!nverts) return;
+
+    /* remember what the game had set, draw, and put it back */
+    int program = 0, vao = 0, abuf = 0, viewport[4] = { 0, 0, w, h };
+    gl.GetIntegerv(0x8B8D, &program); /* GL_CURRENT_PROGRAM */
+    gl.GetIntegerv(0x85B5, &vao);     /* GL_VERTEX_ARRAY_BINDING */
+    gl.GetIntegerv(0x8894, &abuf);    /* GL_ARRAY_BUFFER_BINDING */
+    gl.GetIntegerv(0x0BA2, viewport); /* GL_VIEWPORT */
+    static const unsigned caps[5] = { 0x0B71, 0x0B44, 0x0B90, 0x0C11, 0x0BE2 }; /* depth, cull, stencil, scissor, blend */
+    bool was[5];
+    for (int i = 0; i < 5; i++) {
+        was[i] = gl.IsEnabled(caps[i]);
+        if (was[i]) gl.Disable(caps[i]);
+    }
+    gl.Viewport(0, 0, w, h);
+    gl.UseProgram(gl.program);
+    gl.Uniform2f(gl.size_location, (float)w, (float)h);
+    gl.BindVertexArray(gl.vao);
+    gl.BindBuffer(0x8892, gl.vbo);
+    gl.BufferData(0x8892, (long)nverts * (long)sizeof(Vert), verts, 0x88E0); /* GL_STREAM_DRAW */
+    gl.DrawArrays(0x0004, 0, nverts);                                        /* GL_TRIANGLES */
+    gl.BindBuffer(0x8892, (unsigned)abuf);
+    gl.BindVertexArray((unsigned)vao);
+    gl.UseProgram((unsigned)program);
+    gl.Viewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+    for (int i = 0; i < 5; i++) {
+        if (was[i]) gl.Enable(caps[i]);
+    }
 }
