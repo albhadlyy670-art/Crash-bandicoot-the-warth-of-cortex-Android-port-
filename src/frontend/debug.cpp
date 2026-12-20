@@ -531,8 +531,12 @@ static void nw_perf_overlay(void)
     ImGui::Text("drawing %.1f ms   waiting for the screen %.1f ms", draw, swap);
     ImGui::Text("draws %u   GL calls %u (skipped %u)   uniforms %u (skipped %u)", nw_perf_n[0], nw_perf_n[1],
                 nw_perf_n[2], nw_perf_n[3], nw_perf_n[4]);
-    ImGui::Text("chip %.1f ms   framebuffer switches %u   blits %u   clears %u", gpu, nw_perf_n[5], nw_perf_n[6],
-                nw_perf_n[7]);
+    if (gpu >= 0.0) {
+        ImGui::Text("chip %.1f ms   framebuffer switches %u   blits %u   clears %u", gpu, nw_perf_n[5], nw_perf_n[6],
+                    nw_perf_n[7]);
+    } else {
+        ImGui::Text("chip n/a   framebuffer switches %u   blits %u   clears %u", nw_perf_n[5], nw_perf_n[6], nw_perf_n[7]);
+    }
     ImGui::Text("texture uploads %u   buffer uploads %u (%u KB)", nw_perf_n[8], nw_perf_n[9], nw_perf_n[10]);
     ImGui::TextColored(color, "%s", verdict);
     ImGui::End();
