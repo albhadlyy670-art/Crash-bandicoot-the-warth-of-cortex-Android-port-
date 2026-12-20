@@ -2,6 +2,7 @@
 
 #include <float.h>
 #include <stdarg.h>
+#include <stdio.h>
 
 #include "app.h"
 #include "frontend/ui.h"
@@ -492,8 +493,8 @@ static void nw_debug_prompt_frame(void)
 
 #ifdef __ANDROID__
 extern "C" {
-extern double nw_perf_ms[4];
-extern unsigned nw_perf_n[5];
+extern double nw_perf_ms[5];
+extern unsigned nw_perf_n[12];
 extern int nw_perf_show;
 }
 
@@ -501,13 +502,22 @@ extern int nw_perf_show;
 static void nw_perf_overlay(void)
 {
     double shown = nw_perf_ms[0], game = nw_perf_ms[1], draw = nw_perf_ms[2], swap = nw_perf_ms[3];
+    double gpu = nw_perf_ms[4];
+    char verdict_text[96];
     const char *verdict = "full speed";
     ImVec4 color(0.4f, 1.0f, 0.4f, 1.0f);
     if (game < 54.0) {
         verdict = "LIMIT: the game's own logic (processor)";
         color = ImVec4(1.0f, 0.5f, 0.3f, 1.0f);
     } else if (shown < 54.0) {
-        verdict = draw > swap ? "LIMIT: drawing calls (processor and driver)" : "LIMIT: the graphics chip (pixels, effects)";
+        if (gpu >= 0.0) {
+            snprintf(verdict_text, sizeof(verdict_text), gpu > draw ? "LIMIT: graphics chip (chip %.0f ms, processor %.0f ms)"
+                                                                          : "LIMIT: processor and driver (processor %.0f ms, chip %.0f ms)",
+                          gpu > draw ? gpu : draw, gpu > draw ? draw : gpu);
+            verdict = verdict_text;
+        } else {
+            verdict = draw > swap ? "LIMIT: drawing calls (processor and driver)" : "LIMIT: the graphics chip (pixels, effects)";
+        }
         color = ImVec4(1.0f, 0.8f, 0.2f, 1.0f);
     }
     ImGuiIO &io = ImGui::GetIO();
@@ -521,6 +531,9 @@ static void nw_perf_overlay(void)
     ImGui::Text("drawing %.1f ms   waiting for the screen %.1f ms", draw, swap);
     ImGui::Text("draws %u   GL calls %u (skipped %u)   uniforms %u (skipped %u)", nw_perf_n[0], nw_perf_n[1],
                 nw_perf_n[2], nw_perf_n[3], nw_perf_n[4]);
+    ImGui::Text("chip %.1f ms   framebuffer switches %u   blits %u   clears %u", gpu, nw_perf_n[5], nw_perf_n[6],
+                nw_perf_n[7]);
+    ImGui::Text("texture uploads %u   buffer uploads %u (%u KB)", nw_perf_n[8], nw_perf_n[9], nw_perf_n[10]);
     ImGui::TextColored(color, "%s", verdict);
     ImGui::End();
 }
