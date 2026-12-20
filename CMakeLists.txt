@@ -350,6 +350,12 @@ else()
   add_dependencies(crashwoc-nuworld nuworld-updater)
 endif()
 
+if(ANDROID)
+  # the renderer is where the phone spends its processor time: optimise it harder than the rest
+  file(GLOB nw_hot_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/gfx/*.c")
+  set_source_files_properties(${nw_hot_sources} PROPERTIES COMPILE_OPTIONS "-O3")
+endif()
+
 if(NUWORLD_TESTS)
   enable_testing()
   add_executable(nuworld_test_vfs tests/c/test_vfs.c)
