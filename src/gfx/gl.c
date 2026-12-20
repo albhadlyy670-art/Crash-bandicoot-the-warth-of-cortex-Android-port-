@@ -315,79 +315,10 @@ static void w_UniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const GLfloat *v
     if (!uniform_same(l, K(12 + (t ? 100 : 0), n), v, (unsigned)n * 16)) real_glUniformMatrix4fv(l, n, t, v);
 }
 
-/* How long the graphics chip really took for a frame, with EXT_disjoint_timer_query where the phone has it. */
-typedef void (*PFN_genq)(int, unsigned *);
-typedef void (*PFN_beginq)(unsigned, unsigned);
-typedef void (*PFN_endq)(unsigned);
-typedef void (*PFN_getq)(unsigned, unsigned, unsigned *);
-typedef void (*PFN_getq64)(unsigned, unsigned, unsigned long long *);
-typedef void (*PFN_geti)(unsigned, int *);
-static PFN_genq t_gen;
-static PFN_beginq t_begin;
-static PFN_endq t_end;
-static PFN_getq t_get;
-static PFN_getq64 t_get64;
-static PFN_geti t_geti;
-static unsigned t_ids[4];
-static bool t_pending[4], t_active, t_ready, t_supported;
-static int t_next;
-static double t_sum_ms;
-static int t_count;
-
-void nw_gpu_timer_begin(void)
-{
-    if (!nw_perf_show) return; /* only while the P overlay is on: some phone drivers misdraw with timer queries */
-    if (!t_ready) {
-        t_ready = true;
-        t_gen = (PFN_genq)SDL_GL_GetProcAddress("glGenQueriesEXT");
-        t_begin = (PFN_beginq)SDL_GL_GetProcAddress("glBeginQueryEXT");
-        t_end = (PFN_endq)SDL_GL_GetProcAddress("glEndQueryEXT");
-        t_get = (PFN_getq)SDL_GL_GetProcAddress("glGetQueryObjectuivEXT");
-        t_get64 = (PFN_getq64)SDL_GL_GetProcAddress("glGetQueryObjectui64vEXT");
-        t_geti = (PFN_geti)SDL_GL_GetProcAddress("glGetIntegerv");
-        t_supported = SDL_GL_ExtensionSupported("GL_EXT_disjoint_timer_query") && t_gen && t_begin && t_end && t_get &&
-                      t_get64 && t_geti;
-        if (t_supported) t_gen(4, t_ids);
-    }
-    if (!t_supported || t_active || t_pending[t_next]) return;
-    t_begin(0x88BF, t_ids[t_next]); /* GL_TIME_ELAPSED_EXT */
-    t_active = true;
-}
-
-void nw_gpu_timer_end(void)
-{
-    if (!t_supported) return;
-    if (t_active) {
-        t_end(0x88BF);
-        t_pending[t_next] = true;
-        t_next = (t_next + 1) % 4;
-        t_active = false;
-    }
-    int disjoint = 0;
-    t_geti(0x8FBB, &disjoint); /* GL_GPU_DISJOINT_EXT: the GPU was interrupted, so these times are not valid */
-    for (int i = 0; i < 4; i++) {
-        unsigned ready = 0;
-        if (!t_pending[i]) continue;
-        t_get(t_ids[i], 0x8867, &ready); /* GL_QUERY_RESULT_AVAILABLE_EXT */
-        if (!ready) continue;
-        unsigned long long ns = 0;
-        t_get64(t_ids[i], 0x8866, &ns); /* GL_QUERY_RESULT_EXT */
-        t_pending[i] = false;
-        if (!disjoint) {
-            t_sum_ms += (double)ns / 1e6;
-            t_count++;
-        }
-    }
-}
-
-/* the average since the last call, or -1 */
-double nw_gpu_timer_take(void)
-{
-    double ms = t_count ? t_sum_ms / t_count : -1.0;
-    t_sum_ms = 0;
-    t_count = 0;
-    return ms;
-}
+/* A graphics-chip timer (EXT_disjoint_timer_query) froze the picture on the Redmi Note 8 Pro, so there is none. */
+void nw_gpu_timer_begin(void) {}
+void nw_gpu_timer_end(void) {}
+double nw_gpu_timer_take(void) { return -1.0; }
 
 static void nw_gl_wrap(void)
 {
