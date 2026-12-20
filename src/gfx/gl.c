@@ -28,9 +28,10 @@ static SDL_FunctionPointer gl_proc(const char *name)
 #ifdef __ANDROID__
 /* Less work for the phone's driver: the game sets the same GL state and shader values over and over, and every
  * call costs CPU time. These wrappers skip a call whose value is already set. The picture does not change. */
-double nw_perf_ms[4];  /* shown fps, game fps, draw ms, swap ms: one second's average, for the F-menu overlay */
-unsigned nw_perf_n[5]; /* per frame: draws, GL state calls, skipped, uniform calls, skipped */
-unsigned nw_perf_stat[5];
+double nw_perf_ms[5];  /* shown fps, game fps, draw ms, swap ms, gpu ms (-1: not measurable): one second's average */
+unsigned nw_perf_n[12]; /* per frame: draws, GL calls, skipped, uniform calls, skipped, framebuffer switches, blits,
+                         * clears, texture uploads, buffer uploads, buffer KB */
+unsigned nw_perf_stat[12];
 int nw_perf_show;
 
 #define UNKNOWN 0xFFFFFFFFu
@@ -40,6 +41,7 @@ REAL(glEnable) REAL(glDisable) REAL(glBlendFuncSeparate) REAL(glBlendEquationSep
 REAL(glDepthMask) REAL(glColorMask) REAL(glStencilFunc) REAL(glStencilOp) REAL(glStencilMask) REAL(glViewport)
 REAL(glScissor) REAL(glDeleteTextures) REAL(glDeleteFramebuffers) REAL(glDeleteVertexArrays) REAL(glDeleteProgram)
 REAL(glLinkProgram) REAL(glDrawElements) REAL(glDrawArrays) REAL(glDrawArraysInstanced)
+REAL(glBlitFramebuffer) REAL(glClear) REAL(glTexImage2D) REAL(glBufferData)
 REAL(glUniform1i) REAL(glUniform2i) REAL(glUniform3i) REAL(glUniform4i) REAL(glUniform3ui) REAL(glUniform4ui)
 REAL(glUniform4uiv) REAL(glUniform3fv) REAL(glUniform4f) REAL(glUniform4fv) REAL(glUniformMatrix3fv)
 REAL(glUniformMatrix4fv)
@@ -98,9 +100,11 @@ static void w_BindFramebuffer(GLenum target, GLuint fb)
     if (target == 0x8D40) {
         if (st.draw_fb == fb && st.read_fb == fb) { SKIP(); return; }
         st.draw_fb = st.read_fb = fb;
+        nw_perf_stat[5]++;
     } else if (target == 0x8CA9) {
         if (st.draw_fb == fb) { SKIP(); return; }
         st.draw_fb = fb;
+        nw_perf_stat[5]++;
     } else if (target == 0x8CA8) {
         if (st.read_fb == fb) { SKIP(); return; }
         st.read_fb = fb;
@@ -210,6 +214,24 @@ static void forget_program(GLuint p)
 static void w_DeleteProgram(GLuint p) { forget_program(p); real_glDeleteProgram(p); }
 static void w_LinkProgram(GLuint p) { forget_program(p); real_glLinkProgram(p); }
 
+static void w_BlitFramebuffer(GLint a, GLint b, GLint c, GLint d, GLint e, GLint f, GLint g, GLint h, GLbitfield m, GLenum n)
+{
+    nw_perf_stat[6]++;
+    real_glBlitFramebuffer(a, b, c, d, e, f, g, h, m, n);
+}
+static void w_Clear(GLbitfield m) { nw_perf_stat[7]++; real_glClear(m); }
+static void w_TexImage2D(GLenum t, GLint l, GLint i, GLsizei w, GLsizei h, GLint b, GLenum f, GLenum ty, const void *p)
+{
+    nw_perf_stat[8]++;
+    real_glTexImage2D(t, l, i, w, h, b, f, ty, p);
+}
+static void w_BufferData(GLenum t, GLsizeiptr size, const void *data, GLenum usage)
+{
+    nw_perf_stat[9]++;
+    nw_perf_stat[10] += (unsigned)(size / 1024);
+    real_glBufferData(t, size, data, usage);
+}
+
 static void w_DrawElements(GLenum m, GLsizei c, GLenum t, const void *i) { nw_perf_stat[0]++; real_glDrawElements(m, c, t, i); }
 static void w_DrawArrays(GLenum m, GLint f, GLsizei c) { nw_perf_stat[0]++; real_glDrawArrays(m, f, c); }
 static void w_DrawArraysInstanced(GLenum m, GLint f, GLsizei c, GLsizei n)
@@ -293,6 +315,79 @@ static void w_UniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const GLfloat *v
     if (!uniform_same(l, K(12 + (t ? 100 : 0), n), v, (unsigned)n * 16)) real_glUniformMatrix4fv(l, n, t, v);
 }
 
+/* How long the graphics chip really took for a frame, with EXT_disjoint_timer_query where the phone has it. */
+typedef void (*PFN_genq)(int, unsigned *);
+typedef void (*PFN_beginq)(unsigned, unsigned);
+typedef void (*PFN_endq)(unsigned);
+typedef void (*PFN_getq)(unsigned, unsigned, unsigned *);
+typedef void (*PFN_getq64)(unsigned, unsigned, unsigned long long *);
+typedef void (*PFN_geti)(unsigned, int *);
+static PFN_genq t_gen;
+static PFN_beginq t_begin;
+static PFN_endq t_end;
+static PFN_getq t_get;
+static PFN_getq64 t_get64;
+static PFN_geti t_geti;
+static unsigned t_ids[4];
+static bool t_pending[4], t_active, t_ready, t_supported;
+static int t_next;
+static double t_sum_ms;
+static int t_count;
+
+void nw_gpu_timer_begin(void)
+{
+    if (!t_ready) {
+        t_ready = true;
+        t_gen = (PFN_genq)SDL_GL_GetProcAddress("glGenQueriesEXT");
+        t_begin = (PFN_beginq)SDL_GL_GetProcAddress("glBeginQueryEXT");
+        t_end = (PFN_endq)SDL_GL_GetProcAddress("glEndQueryEXT");
+        t_get = (PFN_getq)SDL_GL_GetProcAddress("glGetQueryObjectuivEXT");
+        t_get64 = (PFN_getq64)SDL_GL_GetProcAddress("glGetQueryObjectui64vEXT");
+        t_geti = (PFN_geti)SDL_GL_GetProcAddress("glGetIntegerv");
+        t_supported = SDL_GL_ExtensionSupported("GL_EXT_disjoint_timer_query") && t_gen && t_begin && t_end && t_get &&
+                      t_get64 && t_geti;
+        if (t_supported) t_gen(4, t_ids);
+    }
+    if (!t_supported || t_active || t_pending[t_next]) return;
+    t_begin(0x88BF, t_ids[t_next]); /* GL_TIME_ELAPSED_EXT */
+    t_active = true;
+}
+
+void nw_gpu_timer_end(void)
+{
+    if (!t_supported) return;
+    if (t_active) {
+        t_end(0x88BF);
+        t_pending[t_next] = true;
+        t_next = (t_next + 1) % 4;
+        t_active = false;
+    }
+    int disjoint = 0;
+    t_geti(0x8FBB, &disjoint); /* GL_GPU_DISJOINT_EXT: the GPU was interrupted, so these times are not valid */
+    for (int i = 0; i < 4; i++) {
+        unsigned ready = 0;
+        if (!t_pending[i]) continue;
+        t_get(t_ids[i], 0x8867, &ready); /* GL_QUERY_RESULT_AVAILABLE_EXT */
+        if (!ready) continue;
+        unsigned long long ns = 0;
+        t_get64(t_ids[i], 0x8866, &ns); /* GL_QUERY_RESULT_EXT */
+        t_pending[i] = false;
+        if (!disjoint) {
+            t_sum_ms += (double)ns / 1e6;
+            t_count++;
+        }
+    }
+}
+
+/* the average since the last call, or -1 */
+double nw_gpu_timer_take(void)
+{
+    double ms = t_count ? t_sum_ms / t_count : -1.0;
+    t_sum_ms = 0;
+    t_count = 0;
+    return ms;
+}
+
 static void nw_gl_wrap(void)
 {
     nw_gl_state_reset();
@@ -308,6 +403,8 @@ static void nw_gl_wrap(void)
     WRAP(glDeleteProgram, w_DeleteProgram) WRAP(glLinkProgram, w_LinkProgram)
     WRAP(glDrawElements, w_DrawElements) WRAP(glDrawArrays, w_DrawArrays)
     WRAP(glDrawArraysInstanced, w_DrawArraysInstanced)
+    WRAP(glBlitFramebuffer, w_BlitFramebuffer) WRAP(glClear, w_Clear) WRAP(glTexImage2D, w_TexImage2D)
+    WRAP(glBufferData, w_BufferData)
     WRAP(glUniform1i, w_Uniform1i) WRAP(glUniform2i, w_Uniform2i) WRAP(glUniform3i, w_Uniform3i)
     WRAP(glUniform4i, w_Uniform4i) WRAP(glUniform3ui, w_Uniform3ui) WRAP(glUniform4ui, w_Uniform4ui)
     WRAP(glUniform4uiv, w_Uniform4uiv) WRAP(glUniform3fv, w_Uniform3fv) WRAP(glUniform4f, w_Uniform4f)
@@ -317,6 +414,9 @@ static void nw_gl_wrap(void)
 }
 #else
 void nw_gl_state_reset(void) {}
+void nw_gpu_timer_begin(void) {}
+void nw_gpu_timer_end(void) {}
+double nw_gpu_timer_take(void) { return -1.0; }
 #endif
 
 
