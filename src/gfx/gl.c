@@ -336,6 +336,7 @@ static int t_count;
 
 void nw_gpu_timer_begin(void)
 {
+    if (!nw_perf_show) return; /* only while the P overlay is on: some phone drivers misdraw with timer queries */
     if (!t_ready) {
         t_ready = true;
         t_gen = (PFN_genq)SDL_GL_GetProcAddress("glGenQueriesEXT");
