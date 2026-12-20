@@ -32,6 +32,14 @@ double nw_perf_ms[5];  /* shown fps, game fps, draw ms, swap ms, gpu ms (-1: not
 unsigned nw_perf_n[12]; /* per frame: draws, GL calls, skipped, uniform calls, skipped, framebuffer switches, blits,
                          * clears, texture uploads, buffer uploads, buffer KB */
 unsigned nw_perf_stat[12];
+unsigned long long nw_perf_ticks[3]; /* time inside the real GL calls: draws, shader values, framebuffer switches */
+double nw_perf_gl_ms[3];             /* the same per frame in ms (only measured while the P overlay is on) */
+#define TIMED(cat, stmt) \
+    do { \
+        Uint64 t_ = nw_perf_show ? SDL_GetPerformanceCounter() : 0; \
+        stmt; \
+        if (t_) nw_perf_ticks[cat] += SDL_GetPerformanceCounter() - t_; \
+    } while (0)
 int nw_perf_show;
 
 #define UNKNOWN 0xFFFFFFFFu
@@ -109,7 +117,7 @@ static void w_BindFramebuffer(GLenum target, GLuint fb)
         if (st.read_fb == fb) { SKIP(); return; }
         st.read_fb = fb;
     }
-    real_glBindFramebuffer(target, fb);
+    TIMED(2, real_glBindFramebuffer(target, fb));
 }
 static void set_cap(GLenum cap, int on)
 {
@@ -232,12 +240,12 @@ static void w_BufferData(GLenum t, GLsizeiptr size, const void *data, GLenum usa
     real_glBufferData(t, size, data, usage);
 }
 
-static void w_DrawElements(GLenum m, GLsizei c, GLenum t, const void *i) { nw_perf_stat[0]++; real_glDrawElements(m, c, t, i); }
-static void w_DrawArrays(GLenum m, GLint f, GLsizei c) { nw_perf_stat[0]++; real_glDrawArrays(m, f, c); }
+static void w_DrawElements(GLenum m, GLsizei c, GLenum t, const void *i) { nw_perf_stat[0]++; TIMED(0, real_glDrawElements(m, c, t, i)); }
+static void w_DrawArrays(GLenum m, GLint f, GLsizei c) { nw_perf_stat[0]++; TIMED(0, real_glDrawArrays(m, f, c)); }
 static void w_DrawArraysInstanced(GLenum m, GLint f, GLsizei c, GLsizei n)
 {
     nw_perf_stat[0]++;
-    real_glDrawArraysInstanced(m, f, c, n);
+    TIMED(0, real_glDrawArraysInstanced(m, f, c, n));
 }
 
 /* true: this program's uniform already holds exactly these words */
@@ -262,57 +270,57 @@ static bool uniform_same(GLint location, unsigned kind, const void *data, unsign
 static void w_Uniform1i(GLint l, GLint a)
 {
     uint32_t w[1] = { (uint32_t)a };
-    if (!uniform_same(l, K(1, 1), w, 1)) real_glUniform1i(l, a);
+    if (!uniform_same(l, K(1, 1), w, 1)) TIMED(1, real_glUniform1i(l, a));
 }
 static void w_Uniform2i(GLint l, GLint a, GLint b)
 {
     uint32_t w[2] = { (uint32_t)a, (uint32_t)b };
-    if (!uniform_same(l, K(2, 1), w, 2)) real_glUniform2i(l, a, b);
+    if (!uniform_same(l, K(2, 1), w, 2)) TIMED(1, real_glUniform2i(l, a, b));
 }
 static void w_Uniform3i(GLint l, GLint a, GLint b, GLint c)
 {
     uint32_t w[3] = { (uint32_t)a, (uint32_t)b, (uint32_t)c };
-    if (!uniform_same(l, K(3, 1), w, 3)) real_glUniform3i(l, a, b, c);
+    if (!uniform_same(l, K(3, 1), w, 3)) TIMED(1, real_glUniform3i(l, a, b, c));
 }
 static void w_Uniform4i(GLint l, GLint a, GLint b, GLint c, GLint d)
 {
     uint32_t w[4] = { (uint32_t)a, (uint32_t)b, (uint32_t)c, (uint32_t)d };
-    if (!uniform_same(l, K(4, 1), w, 4)) real_glUniform4i(l, a, b, c, d);
+    if (!uniform_same(l, K(4, 1), w, 4)) TIMED(1, real_glUniform4i(l, a, b, c, d));
 }
 static void w_Uniform3ui(GLint l, GLuint a, GLuint b, GLuint c)
 {
     uint32_t w[3] = { a, b, c };
-    if (!uniform_same(l, K(5, 1), w, 3)) real_glUniform3ui(l, a, b, c);
+    if (!uniform_same(l, K(5, 1), w, 3)) TIMED(1, real_glUniform3ui(l, a, b, c));
 }
 static void w_Uniform4ui(GLint l, GLuint a, GLuint b, GLuint c, GLuint d)
 {
     uint32_t w[4] = { a, b, c, d };
-    if (!uniform_same(l, K(6, 1), w, 4)) real_glUniform4ui(l, a, b, c, d);
+    if (!uniform_same(l, K(6, 1), w, 4)) TIMED(1, real_glUniform4ui(l, a, b, c, d));
 }
 static void w_Uniform4f(GLint l, GLfloat a, GLfloat b, GLfloat c, GLfloat d)
 {
     GLfloat f[4] = { a, b, c, d };
-    if (!uniform_same(l, K(7, 1), f, 4)) real_glUniform4f(l, a, b, c, d);
+    if (!uniform_same(l, K(7, 1), f, 4)) TIMED(1, real_glUniform4f(l, a, b, c, d));
 }
 static void w_Uniform4uiv(GLint l, GLsizei n, const GLuint *v)
 {
-    if (!uniform_same(l, K(8, n), v, (unsigned)n * 4)) real_glUniform4uiv(l, n, v);
+    if (!uniform_same(l, K(8, n), v, (unsigned)n * 4)) TIMED(1, real_glUniform4uiv(l, n, v));
 }
 static void w_Uniform3fv(GLint l, GLsizei n, const GLfloat *v)
 {
-    if (!uniform_same(l, K(9, n), v, (unsigned)n * 3)) real_glUniform3fv(l, n, v);
+    if (!uniform_same(l, K(9, n), v, (unsigned)n * 3)) TIMED(1, real_glUniform3fv(l, n, v));
 }
 static void w_Uniform4fv(GLint l, GLsizei n, const GLfloat *v)
 {
-    if (!uniform_same(l, K(10, n), v, (unsigned)n * 4)) real_glUniform4fv(l, n, v);
+    if (!uniform_same(l, K(10, n), v, (unsigned)n * 4)) TIMED(1, real_glUniform4fv(l, n, v));
 }
 static void w_UniformMatrix3fv(GLint l, GLsizei n, GLboolean t, const GLfloat *v)
 {
-    if (!uniform_same(l, K(11 + (t ? 100 : 0), n), v, (unsigned)n * 9)) real_glUniformMatrix3fv(l, n, t, v);
+    if (!uniform_same(l, K(11 + (t ? 100 : 0), n), v, (unsigned)n * 9)) TIMED(1, real_glUniformMatrix3fv(l, n, t, v));
 }
 static void w_UniformMatrix4fv(GLint l, GLsizei n, GLboolean t, const GLfloat *v)
 {
-    if (!uniform_same(l, K(12 + (t ? 100 : 0), n), v, (unsigned)n * 16)) real_glUniformMatrix4fv(l, n, t, v);
+    if (!uniform_same(l, K(12 + (t ? 100 : 0), n), v, (unsigned)n * 16)) TIMED(1, real_glUniformMatrix4fv(l, n, t, v));
 }
 
 /* A graphics-chip timer (EXT_disjoint_timer_query) froze the picture on the Redmi Note 8 Pro, so there is none. */
