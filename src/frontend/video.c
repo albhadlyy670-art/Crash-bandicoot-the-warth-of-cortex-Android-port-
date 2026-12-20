@@ -86,16 +86,16 @@ static void nw_video_set(const NwSettings *s)
 }
 
 #ifdef __ANDROID__
-/* The touch Q button toggles: 0 smooth (PS2 size, one dot), 1 sharp (twice that, gem reflections, two dots). */
+/* The touch Q button toggles: 0 the fast mode (one dot); 1 the same with 4x anti-aliasing and gem reflections (two dots). */
 extern int nw_be_lite;
 static int nw_quality;
 static NwRenderOptions nw_last_options;
 
 static void nw_video_quality_apply(void)
 {
-    nw_last_options.scale = nw_quality ? 2 : 1;
-    nw_last_options.msaa = 0;
-    nw_last_options.gems = nw_quality == 1; /* gem reflections only where the phone has room for them */
+    nw_last_options.scale = 1;
+    nw_last_options.msaa = nw_quality ? 4 : 0; /* the backend uses fewer if the phone cannot do 4 */
+    nw_last_options.gems = nw_quality == 1; /* gem reflections only in the two-dot mode */
     nw_be_lite = 0;
     nw_backend_set_options(&nw_last_options);
 }
