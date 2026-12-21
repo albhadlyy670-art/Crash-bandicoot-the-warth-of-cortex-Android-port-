@@ -588,6 +588,12 @@ static void nw_netplay_on_packet(uint8_t type, uint32_t sender, uint32_t seq, co
                 st->flags = p[49];
                 st->dead = p[50];
                 st->level = (int16_t)nw_get_u16(p + 56);
+                st->vehicle = (int16_t)nw_get_u16(p + 58);
+                st->spin = p[60];
+                st->dangle = p[61];
+                st->spin_frames = (int16_t)nw_get_u16(p + 62);
+                st->spin_frame = (int16_t)nw_get_u16(p + 64);
+                st->vehicle_frame = nw_get_u32(p + 68);
                 st->shadow = nw_get_f32(p + 52);
                 nw_np.other_seen = true;
                 nw_np.other_ms = now;
@@ -1164,7 +1170,13 @@ void nw_netplay_send_own(const NwNetplayCoopState *st)
     p[51] = 0;
     nw_put_f32(p + 52, st->shadow);
     nw_put_u16(p + 56, (uint16_t)st->level);
-    p[58] = p[59] = 0;
+    nw_put_u16(p + 58, (uint16_t)st->vehicle);
+    p[60] = st->spin;
+    p[61] = st->dangle;
+    nw_put_u16(p + 62, (uint16_t)st->spin_frames);
+    nw_put_u16(p + 64, (uint16_t)st->spin_frame);
+    p[66] = p[67] = 0;
+    nw_put_u32(p + 68, st->vehicle_frame);
     if (nw_np.role == NW_NETPLAY_HOST) {
         nw_netplay_broadcast(NW_NETPLAY_COOP_STATE, p, sizeof(p));
     } else {

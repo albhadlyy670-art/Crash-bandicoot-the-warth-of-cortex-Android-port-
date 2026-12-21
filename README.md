@@ -122,7 +122,8 @@ see each other until you meet again.
 
 The camera is the game's single camera and it follows the Crash in *your* hands, so nothing pans away from you:
 the other player's Crash is leashed to yours, and when it is left behind or knocked out it comes back beside you
-(its deaths cost nobody a life). Each phone's own Crash is the level's Crash, and the other player's is Crash too
+(its deaths cost nobody a life). You see them spin when they attack with square, and in a vehicle level you see
+them riding their own vehicle. Each phone's own Crash is the level's Crash, and the other player's is Crash too
 (Coco beside Crash when the level loaded her, so the two are easy to tell apart). It works in the warp room and in
 the vehicles too.
 

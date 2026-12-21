@@ -118,6 +118,14 @@ typedef struct NwNetplayCoopState {
     uint8_t dead;
     int16_t level; /* the level it is in: two players in different levels see nothing */
     float shadow; /* the ground height it is casting on, for its flat shadow */
+    /* What the retail draw picks apart from the animation packet: the spin
+     * (square) and the vehicle being ridden. */
+    int16_t vehicle;      /* obj.vehicle: -1 on foot */
+    uint8_t spin;         /* spinning */
+    uint8_t dangle;       /* the other spin pose */
+    int16_t spin_frames;  /* how long the spin lasts */
+    int16_t spin_frame;   /* how far into it */
+    uint32_t vehicle_frame;
 } NwNetplayCoopState;
 
 /* Shared-world events (co-op): a crate broken, a checkpoint reached, gems taken.
@@ -163,7 +171,7 @@ const char *nw_netplay_status(void);
 /* --- Pure helpers (no sockets, no SDL): packet codec, pad merge, clock math. --- */
 
 #define NW_NETPLAY_MAGIC 0x43574F43u /* "CWOC" */
-#define NW_NETPLAY_WIRE_VERSION 1
+#define NW_NETPLAY_WIRE_VERSION 2 /* 2: the co-op state carries the spin and the vehicle */
 #define NW_NETPLAY_HEADER 16
 #define NW_NETPLAY_MAX_PACKET 512
 
@@ -202,7 +210,7 @@ typedef enum NwNetplayType {
 #define NW_NETPLAY_RACE_PROGRESS_SIZE 15 /* race u32, level i16, gems u16, crystals u16, finished u8, elapsed u32 */
 #define NW_NETPLAY_RACE_END_SIZE 4   /* race u32 */
 #define NW_NETPLAY_COOP_LEVEL_SIZE 2 /* level i16 */
-#define NW_NETPLAY_COOP_STATE_SIZE 60 /* NwNetplayCoopState, field by field */
+#define NW_NETPLAY_COOP_STATE_SIZE 72 /* NwNetplayCoopState, field by field */
 #define NW_NETPLAY_HEARTBEAT_SIZE 11 /* mode u8, players u8, race level i16, race u8, race_id u32, \
                                        host level i16 */
 
