@@ -4,7 +4,7 @@
 
 #include "shim/shim.h"
 
-enum { K_BTN, K_STICK, K_F1, K_Q, K_EDIT, K_PERF };
+enum { K_BTN, K_STICK, K_F1, K_Q, K_EDIT, K_PERF, K_NET };
 typedef struct Ctl {
     float x, y, r; /* centre as a fraction of the window, radius as a fraction of its height */
     int kind;
@@ -12,7 +12,7 @@ typedef struct Ctl {
     float c[3];
 } Ctl;
 
-#define NCTL 16
+#define NCTL 17
 #define EDIT_INDEX 14
 #define STICK_INDEX 11
 static const Ctl defaults[NCTL] = {
@@ -32,6 +32,7 @@ static const Ctl defaults[NCTL] = {
     { 0.58f, 0.09f, 0.07f, K_Q, 0, { 0.6f, 0.9f, 1.0f } },
     { 0.32f, 0.09f, 0.07f, K_EDIT, 0, { 1.0f, 0.6f, 0.1f } },
     { 0.45f, 0.27f, 0.07f, K_PERF, 0, { 0.5f, 1.0f, 0.5f } }, /* shows the speed overlay */
+    { 0.55f, 0.27f, 0.07f, K_NET, 0, { 0.4f, 0.7f, 1.0f } },  /* LAN: finds another player on the Wi-Fi */
 };
 /* only while editing: smaller, bigger, back to the defaults */
 static const Ctl edit_ctl[3] = {
@@ -42,6 +43,8 @@ static const Ctl edit_ctl[3] = {
 
 extern int nw_video_quality_cycle(void);
 extern int nw_perf_show;
+extern void nw_lan_set_enabled(bool on);
+extern bool nw_lan_enabled(void);
 
 static Ctl ctl[NCTL];
 static bool active, editing;
@@ -202,6 +205,9 @@ void nw_touch_event(const SDL_Event *e)
                 break;
             case K_PERF:
                 nw_perf_show = !nw_perf_show;
+                break;
+            case K_NET:
+                nw_lan_set_enabled(!nw_lan_enabled());
                 break;
             }
         }
@@ -417,6 +423,9 @@ void nw_touch_draw(SDL_Window *window)
             }
         } else if (c->kind == K_PERF) { /* three bars of different heights, thicker when the overlay is on */
             for (int k = -1; k <= 1; k++) quad(cx + k * r / 3, cy, line * (nw_perf_show ? 1.5f : 0.6f), r / 4 + (k + 1) * r / 8);
+        } else if (c->kind == K_NET) { /* a dot and two arcs of bars like a signal; filled when the link is on */
+            for (int k = 0; k < 3; k++) quad(cx + (k - 1) * r / 3, cy + r / 4 - k * r / 6, line * 0.8f, r / 8 + k * r / 6);
+            if (nw_lan_enabled()) quad(cx, cy - r / 2, line, line);
         } else if (c->kind == K_EDIT) { /* a filled centre while editing */
             quad(cx, cy, editing ? r / 2 : r / 5, editing ? r / 2 : line * 0.6f);
         }
