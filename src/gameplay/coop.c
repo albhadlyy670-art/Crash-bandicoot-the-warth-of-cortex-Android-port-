@@ -8,6 +8,7 @@
 #include "game/gametypes.h"
 #include "nups2/ps2ctl.h"
 #include "platform/log.h"
+#include "platform/netplay.h"
 
 extern s32 Level;
 extern s32 VEHICLECONTROL;
@@ -239,8 +240,11 @@ void nw_coop_report(char *out, size_t size)
         return;
     }
     if (nw_coop_live) {
+        NwNetplayCoopState st;
         snprintf(out, size, "on (slot %d, %s, %s)", NW_COOP_SLOT,
-                 c->obj.character == 1 ? "Coco" : "Crash", nw_coop_have_input ? "their pad" : "no pad yet");
+                 c->obj.character == 1 ? "Coco" : "Crash",
+                 nw_netplay_other_state(&st) ? "their phone"
+                                             : (nw_coop_have_input ? "their pad only" : "no word yet"));
         return;
     }
     snprintf(out, size, "not yet (level %d, vehicle %d, you %d/%d dead %d, slot %d, their pad %d, refused %d)",
@@ -260,6 +264,79 @@ void nw_coop_draw_other(void)
         return;
     }
     DrawCreatures(nw_coop_p2(), 1, 1, 1);
+}
+
+/* The lights a creature is lit by: the engine gathers them in the loop that
+ * moves every creature, which does not run for this slot. */
+static void nw_coop_lights(struct creature_s *c)
+{
+    struct nuvec_s pos;
+
+    if (USELIGHTS == 0 || LIGHTCREATURES == 0) {
+        return;
+    }
+    pos.x = c->obj.pos.x;
+    pos.y = c->obj.pos.y + (c->obj.bot + c->obj.top) * c->obj.SCALE * 0.5f;
+    pos.z = c->obj.pos.z;
+    GetLights(&pos, &c->lights, 1);
+}
+
+/* This phone's own Crash, for the other phone. */
+static void nw_coop_state_of(struct creature_s *c, NwNetplayCoopState *st)
+{
+    memset(st, 0, sizeof(*st));
+    st->pos[0] = c->obj.pos.x;
+    st->pos[1] = c->obj.pos.y;
+    st->pos[2] = c->obj.pos.z;
+    st->scale = c->obj.scale;
+    st->shadow = c->obj.shadow;
+    st->hdg = c->obj.hdg;
+    st->xrot = c->obj.xrot;
+    st->zrot = c->obj.zrot;
+    st->anim_time = c->obj.anim.anim_time;
+    st->blend_src_time = c->obj.anim.blend_src_time;
+    st->blend_dst_time = c->obj.anim.blend_dst_time;
+    st->action = c->obj.anim.action;
+    st->oldaction = c->obj.anim.oldaction;
+    st->newaction = c->obj.anim.newaction;
+    st->blend_src_action = c->obj.anim.blend_src_action;
+    st->blend_dst_action = c->obj.anim.blend_dst_action;
+    st->blend_frame = c->obj.anim.blend_frame;
+    st->blend_frames = c->obj.anim.blend_frames;
+    st->blend = c->obj.anim.blend;
+    st->flags = c->obj.anim.flags;
+    st->dead = (uint8_t)(c->obj.dead != 0);
+}
+
+/* Put the other player's Crash exactly where their phone says it is: both
+ * phones then agree on where the two players are. */
+static void nw_coop_apply(struct creature_s *c, const NwNetplayCoopState *st)
+{
+    c->obj.oldpos = c->obj.pos;
+    c->obj.pos.x = st->pos[0];
+    c->obj.pos.y = st->pos[1];
+    c->obj.pos.z = st->pos[2];
+    c->obj.hdg = st->hdg;
+    c->obj.xrot = st->xrot;
+    c->obj.zrot = st->zrot;
+    c->obj.scale = st->scale;
+    c->obj.SCALE = st->scale * CData[c->obj.character].scale;
+    c->obj.RADIUS = c->obj.radius * c->obj.SCALE;
+    c->obj.shadow = st->shadow;
+    c->obj.dead = 0; /* its death is its own phone's: here it shrinks and goes */
+    c->on = st->scale > 0.02f ? 1 : 0;
+    c->obj.anim.anim_time = st->anim_time;
+    c->obj.anim.blend_src_time = st->blend_src_time;
+    c->obj.anim.blend_dst_time = st->blend_dst_time;
+    c->obj.anim.action = st->action;
+    c->obj.anim.oldaction = st->oldaction;
+    c->obj.anim.newaction = st->newaction;
+    c->obj.anim.blend_src_action = st->blend_src_action;
+    c->obj.anim.blend_dst_action = st->blend_dst_action;
+    c->obj.anim.blend_frame = st->blend_frame;
+    c->obj.anim.blend_frames = st->blend_frames;
+    c->obj.anim.blend = st->blend;
+    c->obj.anim.flags = st->flags;
 }
 
 int nw_coop_slot(int slot)
@@ -284,6 +361,13 @@ void nw_coop_frame(void)
         nw_coop_blocked = 0;
         return;
     }
+    {
+        /* Each phone owns its own Crash: say where it is, whatever becomes of the
+         * copy of theirs here. That is what keeps the two screens in agreement. */
+        NwNetplayCoopState mine;
+        nw_coop_state_of(nw_coop_p1(), &mine);
+        nw_netplay_send_own(&mine);
+    }
     if (c->used == 0) {
         if (nw_coop_blocked > 0) {
             nw_coop_blocked--;
@@ -297,8 +381,18 @@ void nw_coop_frame(void)
         }
     }
     nw_coop_live = true;
-    /* A pad still on its way leaves the other Crash standing there, not gone:
-     * it is the same level, and they are about to move it. */
+    {
+        /* Draw theirs where their phone says it is. */
+        NwNetplayCoopState st;
+        if (nw_netplay_other_state(&st)) {
+            nw_coop_apply(c, &st);
+            nw_coop_lights(c);
+            nw_coop_away = 0;
+            return;
+        }
+    }
+    /* No word from them (a pad only, or a lost packet): move it ourselves, so a
+     * player is never a statue. */
     nw_coop_pad_from(nw_coop_have_input ? &nw_coop_pad_in : NULL);
 
     c->obj.pos_adjusted = 0;
@@ -307,13 +401,7 @@ void nw_coop_frame(void)
     MovePlayer(c, &nw_coop_pad);
     /* The lights are what the AI loop would have gathered for it: without them
      * the model is drawn as a black silhouette. */
-    if ((USELIGHTS != 0) && (LIGHTCREATURES != 0)) {
-        struct nuvec_s pos;
-        pos.x = c->obj.pos.x;
-        pos.y = c->obj.pos.y + (c->obj.bot + c->obj.top) * c->obj.SCALE * 0.5f;
-        pos.z = c->obj.pos.z;
-        GetLights(&pos, &c->lights, 1);
-    }
+    nw_coop_lights(c);
 
     if (c->obj.dead == 1) {
         c->obj.scale = 1.0f - c->obj.die_time / c->obj.die_duration;

@@ -107,6 +107,9 @@ static struct {
     NwPadInput host_pad; /* guest: the host's pad, for the host's Crash in this copy */
     bool host_pad_seen;
     uint64_t host_pad_ms;
+    NwNetplayCoopState other; /* the other player's Crash, last reported */
+    bool other_seen;
+    uint64_t other_ms;
     int64_t offset;
     bool have_offset;
     uint64_t ping_sent;
@@ -171,6 +174,22 @@ static bool nw_netplay_send_guest(int i, uint8_t type, const void *payload, size
 static void nw_netplay_broadcast(uint8_t type, const void *payload, size_t plen)
 {
     nw_netplay_send(type, NULL, NW_NETPLAY_PORT, payload, plen);
+}
+
+/* Floats travel as their bits: both ends are the same little-endian build. */
+static void nw_put_f32(uint8_t *p, float f)
+{
+    uint32_t u;
+    memcpy(&u, &f, sizeof(u));
+    nw_put_u32(p, u);
+}
+
+static float nw_get_f32(const uint8_t *p)
+{
+    uint32_t u = nw_get_u32(p);
+    float f;
+    memcpy(&f, &u, sizeof(f));
+    return f;
 }
 
 static void nw_netplay_put_name(uint8_t *p, const char *name)
@@ -292,6 +311,7 @@ static void nw_netplay_go_off(const char *status)
     nw_np.coop_level_sent = -1;
     nw_np.coop_level_dirty = false;
     nw_np.host_pad_seen = false;
+    nw_np.other_seen = false;
     SDL_strlcpy(nw_np.status, status, sizeof(nw_np.status));
 }
 
@@ -533,6 +553,38 @@ static void nw_netplay_on_packet(uint8_t type, uint32_t sender, uint32_t seq, co
             if (level >= 0) {
                 nw_np.pending_load = level;
                 nw_np.has_pending_load = true;
+            }
+        }
+        break;
+    case NW_NETPLAY_COOP_STATE:
+        if (plen == NW_NETPLAY_COOP_STATE_SIZE && nw_np.mode == NW_NETPLAY_COOP) {
+            bool from_host = sender == nw_np.host_id;
+            if ((nw_np.role == NW_NETPLAY_GUEST && from_host && !nw_np.joining) ||
+                (nw_np.role == NW_NETPLAY_HOST && !from_host && nw_netplay_guest_index(sender) >= 0)) {
+                NwNetplayCoopState *st = &nw_np.other;
+                st->pos[0] = nw_get_f32(p);
+                st->pos[1] = nw_get_f32(p + 4);
+                st->pos[2] = nw_get_f32(p + 8);
+                st->scale = nw_get_f32(p + 12);
+                st->anim_time = nw_get_f32(p + 16);
+                st->blend_src_time = nw_get_f32(p + 20);
+                st->blend_dst_time = nw_get_f32(p + 24);
+                st->hdg = nw_get_u16(p + 28);
+                st->xrot = nw_get_u16(p + 30);
+                st->zrot = nw_get_u16(p + 32);
+                st->action = (int16_t)nw_get_u16(p + 34);
+                st->oldaction = (int16_t)nw_get_u16(p + 36);
+                st->newaction = (int16_t)nw_get_u16(p + 38);
+                st->blend_src_action = (int16_t)nw_get_u16(p + 40);
+                st->blend_dst_action = (int16_t)nw_get_u16(p + 42);
+                st->blend_frame = (int16_t)nw_get_u16(p + 44);
+                st->blend_frames = (int16_t)nw_get_u16(p + 46);
+                st->blend = (int8_t)p[48];
+                st->flags = p[49];
+                st->dead = p[50];
+                st->shadow = nw_get_f32(p + 52);
+                nw_np.other_seen = true;
+                nw_np.other_ms = now;
             }
         }
         break;
@@ -1017,6 +1069,59 @@ bool nw_netplay_other_here(void)
         return nw_np.ng > 0;
     }
     return nw_np.role == NW_NETPLAY_GUEST && !nw_np.joining;
+}
+
+void nw_netplay_send_own(const NwNetplayCoopState *st)
+{
+    if (st == NULL || nw_np.mode != NW_NETPLAY_COOP) {
+        return;
+    }
+    if (nw_np.role == NW_NETPLAY_HOST && nw_np.ng == 0) {
+        return;
+    }
+    if (nw_np.role == NW_NETPLAY_GUEST && nw_np.joining) {
+        return;
+    }
+    if (nw_np.role == NW_NETPLAY_OFF) {
+        return;
+    }
+    uint8_t p[NW_NETPLAY_COOP_STATE_SIZE];
+    nw_put_f32(p, st->pos[0]);
+    nw_put_f32(p + 4, st->pos[1]);
+    nw_put_f32(p + 8, st->pos[2]);
+    nw_put_f32(p + 12, st->scale);
+    nw_put_f32(p + 16, st->anim_time);
+    nw_put_f32(p + 20, st->blend_src_time);
+    nw_put_f32(p + 24, st->blend_dst_time);
+    nw_put_u16(p + 28, st->hdg);
+    nw_put_u16(p + 30, st->xrot);
+    nw_put_u16(p + 32, st->zrot);
+    nw_put_u16(p + 34, (uint16_t)st->action);
+    nw_put_u16(p + 36, (uint16_t)st->oldaction);
+    nw_put_u16(p + 38, (uint16_t)st->newaction);
+    nw_put_u16(p + 40, (uint16_t)st->blend_src_action);
+    nw_put_u16(p + 42, (uint16_t)st->blend_dst_action);
+    nw_put_u16(p + 44, (uint16_t)st->blend_frame);
+    nw_put_u16(p + 46, (uint16_t)st->blend_frames);
+    p[48] = (uint8_t)st->blend;
+    p[49] = st->flags;
+    p[50] = st->dead;
+    p[51] = 0;
+    nw_put_f32(p + 52, st->shadow);
+    if (nw_np.role == NW_NETPLAY_HOST) {
+        nw_netplay_broadcast(NW_NETPLAY_COOP_STATE, p, sizeof(p));
+    } else {
+        nw_netplay_send_host(NW_NETPLAY_COOP_STATE, p, sizeof(p));
+    }
+}
+
+bool nw_netplay_other_state(NwNetplayCoopState *out)
+{
+    if (out == NULL || !nw_np.other_seen || nw_np.now - nw_np.other_ms > NW_NETPLAY_INPUT_FRESH_MS) {
+        return false;
+    }
+    *out = nw_np.other;
+    return true;
 }
 
 const char *nw_netplay_other_name(void)
