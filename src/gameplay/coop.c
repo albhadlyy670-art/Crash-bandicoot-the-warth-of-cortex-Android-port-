@@ -47,8 +47,9 @@ extern int DRAWCREATUREHACK;
 enum {
     NW_COOP_WORLD_CRATE = 1, /* crate index: it broke */
     NW_COOP_WORLD_START = 2, /* respawn point: a checkpoint was taken */
-    NW_COOP_WORLD_GEMS = 3,  /* gems, crystals and gem bits taken */
+    NW_COOP_WORLD_GEMS = 3,  /* no longer sent: totals are worked out from the flags */
     NW_COOP_WORLD_ENEMY = 4, /* AITab index: that enemy was killed */
+    NW_COOP_WORLD_PROGRESS = 5, /* a level (or hub) gained flag bits */
 };
 /* Every event says which level it happened in (bytes 20-21): a change in one
  * player's level must not touch the other player's. */
@@ -84,7 +85,16 @@ static bool nw_coop_crate_known;
 static struct nuvec_s nw_coop_start_seen;
 static bool nw_coop_start_known;
 static struct nuvec_s nw_coop_start_here; /* where a checkpoint from them points us */
-static u8 nw_coop_gems_seen[3];
+/* Level and hub progress: the game keeps gems, crystals, relics and finished
+ * levels as flag bits per level (Game.level[i].flags), and the totals shown in
+ * the panel are worked out from those flags - so those bits are what travels,
+ * not the totals. Only bits we have never sent are announced, so a level that
+ * rewinds its own flags mid-level does not tell the other phone to forget. */
+#define NW_COOP_LEVELS 35
+#define NW_COOP_HUBS 6
+static u16 nw_coop_lev_seen[NW_COOP_LEVELS];
+static u8 nw_coop_hub_seen[NW_COOP_HUBS];
+static bool nw_coop_progress_known;
 /* Enemies: which creature slot holds which level-authored enemy, and whether it
  * was alive last frame. AITab indices are the level's own, so the same index is
  * the same enemy on the other phone. */
@@ -361,6 +371,13 @@ static void nw_coop_state_of(struct creature_s *c, NwNetplayCoopState *st)
     st->flags = c->obj.anim.flags;
     st->dead = (uint8_t)(c->obj.dead != 0);
     st->level = (int16_t)Level;
+    /* What the draw picks up outside the anim packet: the spin and a vehicle. */
+    st->vehicle = c->obj.vehicle;
+    st->vehicle_frame = c->obj.vehicle_frame;
+    st->spin = (uint8_t)c->spin;
+    st->dangle = (uint8_t)c->obj.dangle;
+    st->spin_frames = c->spin_frames;
+    st->spin_frame = c->spin_frame;
 }
 
 /* Put the other player's Crash exactly where their phone says it is: both
@@ -392,6 +409,31 @@ static void nw_coop_apply(struct creature_s *c, const NwNetplayCoopState *st)
     c->obj.anim.blend_frames = st->blend_frames;
     c->obj.anim.blend = st->blend;
     c->obj.anim.flags = st->flags;
+    /* The spin: crash's spinning model and the rotation come from these, not
+     * from the anim packet, which is why the square attack was invisible. */
+    c->spin = (s8)st->spin;
+    c->spin_frames = st->spin_frames;
+    c->spin_frame = st->spin_frame;
+    c->obj.dangle = (s8)st->dangle;
+    /* The vehicle: the draw only looks at obj.vehicle for a Crash (obj.flags
+     * bit 0), which the engine sets for the local player alone. */
+    c->obj.vehicle = st->vehicle;
+    c->obj.vehicle_frame = st->vehicle_frame;
+    {
+        /* The jeep, the glider and the atlas are drawn from their own state
+         * (player->Buggy and the like), which this copy does not have: there it
+         * keeps being drawn as the other player's Crash riding along, rather
+         * than drawing nothing at all. */
+        int16_t v = st->vehicle;
+        bool special_vehicle = v == 0x63 || v == 0x36 || v == 0x81 || v == 0x53 || v == 0x8B || v == 0x99;
+        bool draw_as_crash = (st->spin != 0 && c->obj.character == 0) ||
+                             (v >= 0 && VEHICLECONTROL == 1 && !special_vehicle);
+        if (draw_as_crash) {
+            c->obj.flags |= 1;
+        } else {
+            c->obj.flags &= ~1u;
+        }
+    }
 }
 
 /* --- The shared world (crates, checkpoints, gems) --- */
@@ -403,6 +445,7 @@ extern s32 CRATEGROUPCOUNT;
 s32 CrateOff(struct crategroup_s *group, struct cratecube_s *crate, s32 how, s32 silent);
 s32 KillGameObject(struct obj_s *obj, s32 anim); /* how the game kills anything */
 extern struct obj_s *pObj[64];                   /* the level's live objects */
+extern void CalculateGamePercentage(struct game_s *game); /* gems, crystals and percent from the level flags */
 
 static struct crategroup_s *nw_coop_crate_group(s32 index)
 {
@@ -457,6 +500,22 @@ static void nw_coop_world_send_enemy(s32 kind, s32 id, s32 tag, s32 anim)
     nw_netplay_send_world(ev, sizeof(ev));
 }
 
+/* A creature's own object is not a thing to be killed by remote control: the
+ * player's is in pObj too, so a death on one phone would kill the player on
+ * the other. */
+static bool nw_coop_is_creature(const struct obj_s *o)
+{
+    if (o == NULL) {
+        return false;
+    }
+    for (s32 i = 0; i < 9; i++) {
+        if (o == &Character[i].obj) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* The same level object died there: kill ours, if it is still that object. */
 static void nw_coop_world_kill_obj(s32 index, s32 tag, s32 anim)
 {
@@ -466,7 +525,7 @@ static void nw_coop_world_kill_obj(s32 index, s32 tag, s32 anim)
         return;
     }
     o = pObj[index];
-    if (o == NULL || o->dead != 0 || o->character != tag) {
+    if (o == NULL || o->dead != 0 || o->character != tag || nw_coop_is_creature(o)) {
         return;
     }
     KillGameObject(o, anim);
@@ -548,7 +607,7 @@ static void nw_coop_world_frame(void)
             u8 dead = (u8)(e->obj.dead != 0);
 
             if (i != NW_COOP_SLOT && nw_coop_enemy_seen[i - 1].dead == 0 && dead != 0 &&
-                nw_coop_enemy_seen[i - 1].aitab == e->i_aitab && e->i_aitab != 0) {
+                nw_coop_enemy_seen[i - 1].aitab == e->i_aitab && e->i_aitab >= 0) {
                 nw_coop_world_send_enemy(0, e->i_aitab, e->i_aitab, e->obj.dead);
                 sent++;
             }
@@ -559,7 +618,8 @@ static void nw_coop_world_frame(void)
             struct obj_s *o = pObj[i];
             u8 dead = (u8)(o != NULL && o->dead != 0);
 
-            if (nw_coop_obj_seen[i].dead == 0 && dead != 0 && o != NULL && nw_coop_obj_seen[i].obj == o) {
+            if (nw_coop_obj_seen[i].dead == 0 && dead != 0 && o != NULL && nw_coop_obj_seen[i].obj == o &&
+                !nw_coop_is_creature(o)) {
                 nw_coop_world_send_enemy(1, i, o->character, o->dead);
                 sent++;
             }
@@ -579,25 +639,61 @@ static void nw_coop_world_frame(void)
         nw_coop_start_known = true;
     }
 
-    /* Gems and crystals: whoever takes one, both have it. */
-    if (Game.gems != nw_coop_gems_seen[0] || Game.crystals != nw_coop_gems_seen[1] ||
-        Game.gembits != nw_coop_gems_seen[2]) {
-        memset(ev, 0, sizeof(ev));
-        ev[0] = NW_COOP_WORLD_GEMS;
-        ev[1] = Game.gems;
-        ev[2] = Game.crystals;
-        ev[3] = Game.gembits;
-        nw_coop_world_tag(ev);
-        nw_netplay_send_world(ev, sizeof(ev));
-        nw_coop_gems_seen[0] = Game.gems;
-        nw_coop_gems_seen[1] = Game.crystals;
-        nw_coop_gems_seen[2] = Game.gembits;
+    /* Progress: a gem, a crystal, a relic or a finished level is a flag bit on
+     * that level in Game.level[] (the panel's totals are worked out from those
+     * bits). Bit by bit, only bits never sent yet - a level that rewinds its
+     * own flags while it runs must not tell the other phone to forget. */
+    if (!nw_coop_progress_known) {
+        for (s32 i = 0; i < NW_COOP_LEVELS; i++) {
+            nw_coop_lev_seen[i] = Game.level[i].flags;
+        }
+        for (s32 i = 0; i < NW_COOP_HUBS; i++) {
+            nw_coop_hub_seen[i] = Game.hub[i].flags;
+        }
+        nw_coop_progress_known = true;
+    } else {
+        s32 sent = 0;
+        for (s32 i = 0; i < NW_COOP_LEVELS && sent < 8; i++) {
+            u16 bits = (u16)(Game.level[i].flags & (u16)~nw_coop_lev_seen[i]);
+
+            nw_coop_lev_seen[i] |= Game.level[i].flags;
+            if (bits == 0) {
+                continue;
+            }
+            memset(ev, 0, sizeof(ev));
+            ev[0] = NW_COOP_WORLD_PROGRESS;
+            ev[1] = 0; /* a level */
+            ev[2] = (uint8_t)i;
+            ev[3] = (uint8_t)(bits & 0xFF);
+            ev[4] = (uint8_t)((bits >> 8) & 0xFF);
+            nw_coop_world_tag(ev); /* a level's bits, but they are this game's */
+            nw_netplay_send_world(ev, sizeof(ev));
+            sent++;
+        }
+        for (s32 i = 0; i < NW_COOP_HUBS && sent < 8; i++) {
+            u8 bits = (u8)(Game.hub[i].flags & (u8)~nw_coop_hub_seen[i]);
+
+            nw_coop_hub_seen[i] |= Game.hub[i].flags;
+            if (bits == 0) {
+                continue;
+            }
+            memset(ev, 0, sizeof(ev));
+            ev[0] = NW_COOP_WORLD_PROGRESS;
+            ev[1] = 1; /* a hub */
+            ev[2] = (uint8_t)i;
+            ev[3] = bits;
+            nw_coop_world_tag(ev);
+            nw_netplay_send_world(ev, sizeof(ev));
+            sent++;
+        }
     }
 
     /* What they did, here. */
     while (nw_netplay_take_world(ev)) {
         s32 ev_level = (s32)ev[NW_COOP_EV_LEVEL] | ((s32)ev[NW_COOP_EV_LEVEL + 1] << 8);
-        if (ev[0] != NW_COOP_WORLD_GEMS && ev_level != (s32)Level) {
+        /* Crates, checkpoints and enemies belong to one level; progress is the
+         * whole game's, whatever level it happened in. */
+        if (ev[0] != NW_COOP_WORLD_PROGRESS && ev_level != (s32)Level) {
             continue; /* their level, not ours */
         }
         switch (ev[0]) {
@@ -618,23 +714,39 @@ static void nw_coop_world_frame(void)
             nw_coop_start_seen = nw_coop_start_here;
             nw_coop_start_known = true;
             break;
-        case NW_COOP_WORLD_GEMS:
-            if (ev[1] > Game.gems) {
-                Game.gems = ev[1];
+        case NW_COOP_WORLD_PROGRESS: {
+            bool gained = false;
+            if (ev[1] == 0) {
+                s32 i = ev[2];
+                u16 bits = (u16)((u32)ev[3] | ((u32)ev[4] << 8));
+                if (i < NW_COOP_LEVELS && (Game.level[i].flags & bits) != bits) {
+                    Game.level[i].flags |= bits;
+                    gained = true;
+                }
+                if (i < NW_COOP_LEVELS) {
+                    nw_coop_lev_seen[i] |= bits; /* theirs is ours: never echo */
+                }
+            } else {
+                s32 i = ev[2];
+                if (i < NW_COOP_HUBS && (Game.hub[i].flags & ev[3]) != ev[3]) {
+                    Game.hub[i].flags |= ev[3];
+                    gained = true;
+                }
+                if (i < NW_COOP_HUBS) {
+                    nw_coop_hub_seen[i] |= ev[3];
+                }
             }
-            if (ev[2] > Game.crystals) {
-                Game.crystals = ev[2];
+            if (gained) {
+                /* The totals are worked out from the flags, so work them out
+                 * again - and save, so their gem is still there next time this
+                 * phone starts, in a level only they played. */
+                CalculateGamePercentage(&Game);
+                nw_autosave_checkpoint(false);
+                nw_log_info(NW_LOG_GAME, "coop: their progress kept (%d gems, %d crystals)", (int)Game.gems,
+                            (int)Game.crystals);
             }
-            if (ev[3] > Game.gembits) {
-                Game.gembits = ev[3];
-            }
-            nw_coop_gems_seen[0] = Game.gems;
-            nw_coop_gems_seen[1] = Game.crystals;
-            nw_coop_gems_seen[2] = Game.gembits;
-            /* Their gem is progress here too: save it, so it is still there
-             * after a level change or a restart (no-op if nothing changed). */
-            nw_autosave_checkpoint(false);
             break;
+        }
         default:
             break;
         }
