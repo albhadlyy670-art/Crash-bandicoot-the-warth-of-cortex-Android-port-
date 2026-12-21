@@ -116,6 +116,7 @@ typedef struct NwNetplayCoopState {
     int8_t blend;
     uint8_t flags;
     uint8_t dead;
+    int16_t level; /* the level it is in: two players in different levels see nothing */
     float shadow; /* the ground height it is casting on, for its flat shadow */
 } NwNetplayCoopState;
 
@@ -201,7 +202,7 @@ typedef enum NwNetplayType {
 #define NW_NETPLAY_RACE_PROGRESS_SIZE 15 /* race u32, level i16, gems u16, crystals u16, finished u8, elapsed u32 */
 #define NW_NETPLAY_RACE_END_SIZE 4   /* race u32 */
 #define NW_NETPLAY_COOP_LEVEL_SIZE 2 /* level i16 */
-#define NW_NETPLAY_COOP_STATE_SIZE 56 /* NwNetplayCoopState, field by field */
+#define NW_NETPLAY_COOP_STATE_SIZE 60 /* NwNetplayCoopState, field by field */
 #define NW_NETPLAY_HEARTBEAT_SIZE 11 /* mode u8, players u8, race level i16, race u8, race_id u32, \
                                        host level i16 */
 
