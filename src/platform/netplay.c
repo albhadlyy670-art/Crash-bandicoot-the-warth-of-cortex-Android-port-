@@ -21,6 +21,7 @@
 #define NW_NETPLAY_PROGRESS_MS 1000
 #define NW_NETPLAY_JOIN_REQ_MS 500
 #define NW_NETPLAY_TIMEOUT_MS 4000 /* no packet from a peer for this long: gone */
+#define NW_NETPLAY_WORLD_QUEUE 64 /* events waiting for the game to apply them */
 #define NW_NETPLAY_INPUT_FRESH_MS 250
 #define NW_NETPLAY_HOST_SEEN_MS 5000
 #define NW_NETPLAY_SCAN_IDLE_MS 60000 /* no lobby asking for a scan: close the socket */
@@ -107,6 +108,8 @@ static struct {
     NwPadInput host_pad; /* guest: the host's pad, for the host's Crash in this copy */
     bool host_pad_seen;
     uint64_t host_pad_ms;
+    uint8_t world[NW_NETPLAY_WORLD_QUEUE][NW_NETPLAY_WORLD_SIZE]; /* events from them */
+    int world_head, world_count;
     NwNetplayCoopState other; /* the other player's Crash, last reported */
     bool other_seen;
     uint64_t other_ms;
@@ -312,6 +315,8 @@ static void nw_netplay_go_off(const char *status)
     nw_np.coop_level_dirty = false;
     nw_np.host_pad_seen = false;
     nw_np.other_seen = false;
+    nw_np.world_head = 0;
+    nw_np.world_count = 0;
     SDL_strlcpy(nw_np.status, status, sizeof(nw_np.status));
 }
 
@@ -585,6 +590,19 @@ static void nw_netplay_on_packet(uint8_t type, uint32_t sender, uint32_t seq, co
                 st->shadow = nw_get_f32(p + 52);
                 nw_np.other_seen = true;
                 nw_np.other_ms = now;
+            }
+        }
+        break;
+    case NW_NETPLAY_WORLD:
+        if (plen == NW_NETPLAY_WORLD_SIZE) {
+            bool from_host = sender == nw_np.host_id;
+            if ((nw_np.role == NW_NETPLAY_GUEST && from_host && !nw_np.joining) ||
+                (nw_np.role == NW_NETPLAY_HOST && !from_host && nw_netplay_guest_index(sender) >= 0)) {
+                if (nw_np.world_count < NW_NETPLAY_WORLD_QUEUE) {
+                    int slot = (nw_np.world_head + nw_np.world_count) % NW_NETPLAY_WORLD_QUEUE;
+                    memcpy(nw_np.world[slot], p, NW_NETPLAY_WORLD_SIZE);
+                    nw_np.world_count++;
+                } /* else the queue is full: the event is dropped */
             }
         }
         break;
@@ -1069,6 +1087,42 @@ bool nw_netplay_other_here(void)
         return nw_np.ng > 0;
     }
     return nw_np.role == NW_NETPLAY_GUEST && !nw_np.joining;
+}
+
+void nw_netplay_send_world(const void *payload, size_t len)
+{
+    uint8_t p[NW_NETPLAY_WORLD_SIZE];
+
+    if (payload == NULL || len == 0 || len > NW_NETPLAY_WORLD_SIZE || nw_np.mode != NW_NETPLAY_COOP) {
+        return;
+    }
+    if (nw_np.role == NW_NETPLAY_HOST && nw_np.ng == 0) {
+        return;
+    }
+    if (nw_np.role == NW_NETPLAY_GUEST && nw_np.joining) {
+        return;
+    }
+    if (nw_np.role == NW_NETPLAY_OFF) {
+        return;
+    }
+    memset(p, 0, sizeof(p));
+    memcpy(p, payload, len);
+    if (nw_np.role == NW_NETPLAY_HOST) {
+        nw_netplay_broadcast(NW_NETPLAY_WORLD, p, sizeof(p));
+    } else {
+        nw_netplay_send_host(NW_NETPLAY_WORLD, p, sizeof(p));
+    }
+}
+
+bool nw_netplay_take_world(uint8_t *payload)
+{
+    if (payload == NULL || nw_np.world_count == 0) {
+        return false;
+    }
+    memcpy(payload, nw_np.world[nw_np.world_head], NW_NETPLAY_WORLD_SIZE);
+    nw_np.world_head = (nw_np.world_head + 1) % NW_NETPLAY_WORLD_QUEUE;
+    nw_np.world_count--;
+    return true;
 }
 
 void nw_netplay_send_own(const NwNetplayCoopState *st)
