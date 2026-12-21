@@ -137,8 +137,8 @@ void nw_multiplayer_panel(void *user)
                 nw_debug_text("Two Crash: %s", coop);
                 if (nw_coop_running()) {
                     nw_debug_text("Two Crash: yours is the one the camera follows, theirs is the second "
-                                  "Crash beside you, moved by their phone. It stands up again beside you "
-                                  "when knocked out or left behind.");
+                                  "Crash beside it. Crates you break, checkpoints you take and gems you "
+                                  "collect happen on both phones.");
                 } else {
                     nw_debug_text("Two Crash starts on foot in a level, not in the hub or a vehicle. "
                                   "Until then you are both alone on your own screens.");

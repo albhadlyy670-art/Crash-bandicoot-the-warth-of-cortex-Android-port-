@@ -116,11 +116,10 @@ load it when they join or when the host changes level.
 The camera is the game's single camera and it follows the Crash in *your* hands, so nothing pans away from you:
 the other player's Crash is leashed to yours, and when it is left behind or knocked out it comes back beside you
 (its deaths cost nobody a life). Each phone's own Crash is the level's Crash, and the other player's is Crash too
-(Coco beside Crash when the level loaded her, so the two are easy to tell apart). Co-op needs an on-foot level:
-in the hub and in the vehicles there is no second Crash, and each phone just plays its own.
+(Coco beside Crash when the level loaded her, so the two are easy to tell apart). Co-op needs a level: in the hub
+there is no second Crash, and each phone just plays its own - vehicles are fine.
 
-More than one guest shares the second Crash: their pads are merged (buttons together, triggers at the harder
-press, the stick that is pushed wins, two opposite pushes cancel).
+Co-op is two players: a second guest joins the game but the Crash drawn beside you is the last one to report.
 
 **Race** sends the host's level to every phone, waits for each one to load it, counts three seconds down together
 (the pads are held until zero), then shares progress and arrival times, shown in the panel's standings.

@@ -119,6 +119,13 @@ typedef struct NwNetplayCoopState {
     float shadow; /* the ground height it is casting on, for its flat shadow */
 } NwNetplayCoopState;
 
+/* Shared-world events (co-op): a crate broken, a checkpoint reached, gems taken.
+ * Small and rare, so they ride their own packet and a short queue. */
+#define NW_NETPLAY_WORLD_SIZE 24
+void nw_netplay_send_world(const void *payload, size_t len);
+/* Pops one event the other player's phone sent (true when one was there). */
+bool nw_netplay_take_world(uint8_t *payload);
+
 /* Send this phone's own Crash (co-op only; no-op otherwise or with no peer). */
 void nw_netplay_send_own(const NwNetplayCoopState *state);
 /* The other player's Crash, if their phone reported it recently. */
@@ -177,6 +184,7 @@ typedef enum NwNetplayType {
     NW_NETPLAY_HEARTBEAT = 0x0F,
     NW_NETPLAY_COOP_LEVEL = 0x10,
     NW_NETPLAY_COOP_STATE = 0x11,
+    NW_NETPLAY_WORLD = 0x12,
 } NwNetplayType;
 
 /* Payload sizes, fixed per type. */
