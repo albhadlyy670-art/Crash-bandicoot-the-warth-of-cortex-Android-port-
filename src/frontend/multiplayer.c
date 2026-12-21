@@ -133,15 +133,16 @@ void nw_multiplayer_panel(void *user)
             if (players > 1) {
                 char coop[128];
                 nw_coop_report(coop, sizeof(coop));
-                nw_debug_text("Player 2: %s - their own phone, their own Crash, your level.", who[1].name);
+                nw_debug_text("Player 2: %s - their own phone, their own Crash. Same level: you see each other.",
+                              who[1].name);
                 nw_debug_text("Two Crash: %s", coop);
                 if (nw_coop_running()) {
                     nw_debug_text("Two Crash: yours is the one the camera follows, theirs is the second "
                                   "Crash beside it. Crates you break, checkpoints you take and gems you "
                                   "collect happen on both phones.");
                 } else {
-                    nw_debug_text("Two Crash starts on foot in a level, not in the hub or a vehicle. "
-                                  "Until then you are both alone on your own screens.");
+                    nw_debug_text("Two Crash starts in the warp room or in any level; two players in different "
+                                  "levels each play their own.");
                 }
             } else {
                 nw_debug_text("Waiting for a player 2: they join Co-op from their lobby, and their phone "
@@ -158,8 +159,8 @@ void nw_multiplayer_panel(void *user)
         } else {
             char coop[128];
             nw_coop_report(coop, sizeof(coop));
-            nw_debug_text("You are player 2: %s runs this level on your phone too, and your Crash is "
-                          "the one your camera follows - the host's Crash rides along on their pad.",
+            nw_debug_text("You are player 2: pick any level you like (the host picks theirs). In the same "
+                          "level you see each other; %s's Crash is the second one.",
                           nw_netplay_other_name());
             nw_debug_text("Two Crash: %s", coop);
         }

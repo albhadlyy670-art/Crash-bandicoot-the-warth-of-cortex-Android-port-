@@ -9,6 +9,7 @@
 #include "nups2/ps2ctl.h"
 #include "platform/log.h"
 #include "platform/netplay.h"
+#include "port/autosave.h" /* so gems from the other phone reach this phone's save */
 
 extern s32 Level;
 extern s32 VEHICLECONTROL;
@@ -47,15 +48,21 @@ enum {
     NW_COOP_WORLD_CRATE = 1, /* crate index: it broke */
     NW_COOP_WORLD_START = 2, /* respawn point: a checkpoint was taken */
     NW_COOP_WORLD_GEMS = 3,  /* gems, crystals and gem bits taken */
+    NW_COOP_WORLD_ENEMY = 4, /* AITab index: that enemy was killed */
 };
+/* Every event says which level it happened in (bytes 20-21): a change in one
+ * player's level must not touch the other player's. */
+#define NW_COOP_EV_LEVEL 20
 #define NW_COOP_LEASH_FRAMES 90
 /* Frames between spawns the level refused (its object pool is full, or the
  * character's model is not loaded yet): short, so the second Crash arrives as
  * soon as the level can take it. */
 #define NW_COOP_SPAWN_DELAY 10
-/* The highest level id the game plays as a level (0x23 on are the title, the hub,
- * the game over screen and the space hub). */
+/* The highest level id the game plays as a level (0x23, 0x24 and 0x26 are the
+ * title, the game over screen and the space hub), and the hub: the warp room is
+ * a level too, and the two players can see each other there. */
 #define NW_COOP_LAST_LEVEL 0x22
+#define NW_COOP_HUB 0x25
 
 static bool nw_coop_wanted_on;
 static bool nw_coop_have_input;
@@ -78,6 +85,18 @@ static struct nuvec_s nw_coop_start_seen;
 static bool nw_coop_start_known;
 static struct nuvec_s nw_coop_start_here; /* where a checkpoint from them points us */
 static u8 nw_coop_gems_seen[3];
+/* Enemies: which creature slot holds which level-authored enemy, and whether it
+ * was alive last frame. AITab indices are the level's own, so the same index is
+ * the same enemy on the other phone. */
+static struct {
+    s32 aitab;
+    u8 dead;
+} nw_coop_enemy_seen[8];
+static struct {
+    struct obj_s *obj;
+    u8 dead;
+} nw_coop_obj_seen[64];
+static bool nw_coop_enemy_known;
 
 static struct creature_s *nw_coop_p1(void)
 {
@@ -97,7 +116,7 @@ static bool nw_coop_level_ok(void)
     if (player == NULL || PLAYERCOUNT == 0) {
         return false;
     }
-    if (Level < 0 || Level > NW_COOP_LAST_LEVEL) {
+    if (Level < 0 || (Level > NW_COOP_LAST_LEVEL && Level != NW_COOP_HUB)) {
         return false;
     }
     if (p->used == 0 || p->on == 0 || p->obj.dead != 0) {
@@ -341,6 +360,7 @@ static void nw_coop_state_of(struct creature_s *c, NwNetplayCoopState *st)
     st->blend = c->obj.anim.blend;
     st->flags = c->obj.anim.flags;
     st->dead = (uint8_t)(c->obj.dead != 0);
+    st->level = (int16_t)Level;
 }
 
 /* Put the other player's Crash exactly where their phone says it is: both
@@ -381,6 +401,8 @@ extern struct crategroup_s CrateGroup[];
 extern s32 CRATEGROUPCOUNT;
 
 s32 CrateOff(struct crategroup_s *group, struct cratecube_s *crate, s32 how, s32 silent);
+s32 KillGameObject(struct obj_s *obj, s32 anim); /* how the game kills anything */
+extern struct obj_s *pObj[64];                   /* the level's live objects */
 
 static struct crategroup_s *nw_coop_crate_group(s32 index)
 {
@@ -390,6 +412,12 @@ static struct crategroup_s *nw_coop_crate_group(s32 index)
         }
     }
     return NULL;
+}
+
+static void nw_coop_world_tag(uint8_t *ev)
+{
+    ev[NW_COOP_EV_LEVEL] = (uint8_t)(Level & 0xFF);
+    ev[NW_COOP_EV_LEVEL + 1] = (uint8_t)((Level >> 8) & 0xFF);
 }
 
 static void nw_coop_world_send_crate(s32 index)
@@ -403,7 +431,61 @@ static void nw_coop_world_send_crate(s32 index)
     ev[0] = NW_COOP_WORLD_CRATE;
     ev[1] = (uint8_t)(index & 0xFF);
     ev[2] = (uint8_t)((index >> 8) & 0xFF);
+    nw_coop_world_tag(ev);
     nw_netplay_send_world(ev, sizeof(ev));
+}
+
+/* Something died here: the same level-authored thing dies on the other phone.
+ * `kind` 0 is a creature (identified by its AITab entry), 1 a level object
+ * (identified by its pObj slot and its character id). */
+static void nw_coop_world_send_enemy(s32 kind, s32 id, s32 tag, s32 anim)
+{
+    uint8_t ev[NW_NETPLAY_WORLD_SIZE];
+
+    if (id < 0) {
+        return;
+    }
+    memset(ev, 0, sizeof(ev));
+    ev[0] = NW_COOP_WORLD_ENEMY;
+    ev[1] = (uint8_t)(id & 0xFF);
+    ev[2] = (uint8_t)((id >> 8) & 0xFF);
+    ev[3] = (uint8_t)(anim & 0xFF);
+    ev[4] = (uint8_t)kind;
+    ev[5] = (uint8_t)(tag & 0xFF);
+    ev[6] = (uint8_t)((tag >> 8) & 0xFF);
+    nw_coop_world_tag(ev);
+    nw_netplay_send_world(ev, sizeof(ev));
+}
+
+/* The same level object died there: kill ours, if it is still that object. */
+static void nw_coop_world_kill_obj(s32 index, s32 tag, s32 anim)
+{
+    struct obj_s *o;
+
+    if (index < 0 || index >= 64) {
+        return;
+    }
+    o = pObj[index];
+    if (o == NULL || o->dead != 0 || o->character != tag) {
+        return;
+    }
+    KillGameObject(o, anim);
+    nw_coop_obj_seen[index].dead = 1; /* ours now too: do not send it back */
+}
+
+static void nw_coop_world_kill_enemy(s32 aitab, s32 anim)
+{
+    for (s32 i = 1; i < 9; i++) {
+        struct creature_s *e = &Character[i];
+
+        if (i == NW_COOP_SLOT || e->used == 0 || e->on == 0 || e->obj.dead != 0) {
+            continue;
+        }
+        if (e->i_aitab == aitab) {
+            KillGameObject(&e->obj, anim);
+            return;
+        }
+    }
 }
 
 /* Crate `index` broke on the other phone: break the same one here. */
@@ -430,6 +512,7 @@ static void nw_coop_world_frame(void)
         nw_coop_world_level = Level;
         nw_coop_crate_known = false;
         nw_coop_start_known = false;
+        nw_coop_enemy_known = false; /* the new level's enemies are its own */
     }
 
     /* Crates: one going out here is one broken here, ours or the AI's. */
@@ -446,11 +529,51 @@ static void nw_coop_world_frame(void)
         nw_coop_crate_known = true;
     }
 
+    /* Enemies and anything else that dies: alive going to dead here is a kill
+     * there. The level's AI creatures first, then the level's objects. */
+    if (!nw_coop_enemy_known) {
+        for (s32 i = 1; i < 9; i++) {
+            nw_coop_enemy_seen[i - 1].aitab = Character[i].i_aitab;
+            nw_coop_enemy_seen[i - 1].dead = (u8)(Character[i].obj.dead != 0);
+        }
+        for (s32 i = 0; i < 64; i++) {
+            nw_coop_obj_seen[i].obj = pObj[i];
+            nw_coop_obj_seen[i].dead = (u8)(pObj[i] != NULL && pObj[i]->dead != 0);
+        }
+        nw_coop_enemy_known = true;
+    } else {
+        s32 sent = 0;
+        for (s32 i = 1; i < 9 && sent < 8; i++) {
+            struct creature_s *e = &Character[i];
+            u8 dead = (u8)(e->obj.dead != 0);
+
+            if (i != NW_COOP_SLOT && nw_coop_enemy_seen[i - 1].dead == 0 && dead != 0 &&
+                nw_coop_enemy_seen[i - 1].aitab == e->i_aitab && e->i_aitab != 0) {
+                nw_coop_world_send_enemy(0, e->i_aitab, e->i_aitab, e->obj.dead);
+                sent++;
+            }
+            nw_coop_enemy_seen[i - 1].aitab = e->i_aitab;
+            nw_coop_enemy_seen[i - 1].dead = dead;
+        }
+        for (s32 i = 0; i < 64 && sent < 8; i++) {
+            struct obj_s *o = pObj[i];
+            u8 dead = (u8)(o != NULL && o->dead != 0);
+
+            if (nw_coop_obj_seen[i].dead == 0 && dead != 0 && o != NULL && nw_coop_obj_seen[i].obj == o) {
+                nw_coop_world_send_enemy(1, i, o->character, o->dead);
+                sent++;
+            }
+            nw_coop_obj_seen[i].obj = o;
+            nw_coop_obj_seen[i].dead = dead;
+        }
+    }
+
     /* Respawn point: the checkpoints both players take. */
     if (pos_START != NULL && (!nw_coop_start_known || memcmp(&nw_coop_start_seen, pos_START, sizeof(struct nuvec_s)) != 0)) {
         memset(ev, 0, sizeof(ev));
         ev[0] = NW_COOP_WORLD_START;
         memcpy(ev + 1, pos_START, sizeof(struct nuvec_s));
+        nw_coop_world_tag(ev);
         nw_netplay_send_world(ev, sizeof(ev));
         nw_coop_start_seen = *pos_START;
         nw_coop_start_known = true;
@@ -464,6 +587,7 @@ static void nw_coop_world_frame(void)
         ev[1] = Game.gems;
         ev[2] = Game.crystals;
         ev[3] = Game.gembits;
+        nw_coop_world_tag(ev);
         nw_netplay_send_world(ev, sizeof(ev));
         nw_coop_gems_seen[0] = Game.gems;
         nw_coop_gems_seen[1] = Game.crystals;
@@ -472,7 +596,19 @@ static void nw_coop_world_frame(void)
 
     /* What they did, here. */
     while (nw_netplay_take_world(ev)) {
+        s32 ev_level = (s32)ev[NW_COOP_EV_LEVEL] | ((s32)ev[NW_COOP_EV_LEVEL + 1] << 8);
+        if (ev[0] != NW_COOP_WORLD_GEMS && ev_level != (s32)Level) {
+            continue; /* their level, not ours */
+        }
         switch (ev[0]) {
+        case NW_COOP_WORLD_ENEMY:
+            if (ev[4] == 1) {
+                nw_coop_world_kill_obj((s32)ev[1] | ((s32)ev[2] << 8),
+                                       (s32)(short)((s32)ev[5] | ((s32)ev[6] << 8)), (s32)ev[3]);
+            } else {
+                nw_coop_world_kill_enemy((s32)ev[1] | ((s32)ev[2] << 8), (s32)ev[3]);
+            }
+            break;
         case NW_COOP_WORLD_CRATE:
             nw_coop_world_break((s32)ev[1] | ((s32)ev[2] << 8));
             break;
@@ -495,6 +631,9 @@ static void nw_coop_world_frame(void)
             nw_coop_gems_seen[0] = Game.gems;
             nw_coop_gems_seen[1] = Game.crystals;
             nw_coop_gems_seen[2] = Game.gembits;
+            /* Their gem is progress here too: save it, so it is still there
+             * after a level change or a restart (no-op if nothing changed). */
+            nw_autosave_checkpoint(false);
             break;
         default:
             break;
@@ -574,9 +713,18 @@ void nw_coop_frame(void)
     }
     nw_coop_live = true;
     {
-        /* Draw theirs where their phone says it is. */
+        /* Draw theirs where their phone says it is - but only in the level we are
+         * in: two players may be in different levels, and then neither is here. */
         NwNetplayCoopState st;
         if (nw_netplay_other_state(&st)) {
+            if (st.level != (int16_t)Level) {
+                if (c->used != 0) {
+                    RemoveCreature(c);
+                }
+                nw_coop_live = false;
+                nw_coop_blocked = NW_COOP_SPAWN_DELAY;
+                return;
+            }
             nw_coop_apply(c, &st);
             nw_coop_lights(c);
             nw_coop_away = 0;
