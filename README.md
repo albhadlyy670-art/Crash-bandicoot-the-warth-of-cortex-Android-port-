@@ -108,9 +108,10 @@ Open the menu (F1, or the **F1** button at the top of an Android screen), then *
 | Join | Connects to the host picked in the list, or to the IP typed in |
 
 **Co-op** gives every phone its own screen: each phone runs the level, with its own camera on its own Crash, and
-the other player's Crash beside it, moved by the pad that came over the Wi-Fi. So both players see the action,
-run, jump, spin, break crates and take hits with the game's own movement code. The host picks the level, and the
-guests load it when they join or when the host changes level.
+the other player's Crash beside it. Each phone owns its own Crash and tells the other one where it is and what it
+is doing, so the two screens show the two players in the same places instead of drifting apart. Both players run,
+jump, spin, break crates and take hits with the game's own movement code. The host picks the level, and the guests
+load it when they join or when the host changes level.
 
 The camera is the game's single camera and it follows the Crash in *your* hands, so nothing pans away from you:
 the other player's Crash is leashed to yours, and when it is left behind or knocked out it comes back beside you

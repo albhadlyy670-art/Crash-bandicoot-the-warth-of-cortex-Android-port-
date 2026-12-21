@@ -103,6 +103,27 @@ int nw_netplay_race_countdown_ms(uint64_t now_ms); /* -1 when not counting down 
 bool nw_netplay_active(void);
 /* Host of a co-op game. */
 bool nw_netplay_coop_host(void);
+/* What the other player's Crash is doing, as their phone last reported it: each
+ * phone simulates only its own Crash and sends its state, so the two screens
+ * agree on where the two players are (input replay on both phones drifted). */
+typedef struct NwNetplayCoopState {
+    float pos[3];
+    float scale;
+    float anim_time, blend_src_time, blend_dst_time;
+    uint16_t hdg, xrot, zrot;
+    int16_t action, oldaction, newaction, blend_src_action, blend_dst_action;
+    int16_t blend_frame, blend_frames;
+    int8_t blend;
+    uint8_t flags;
+    uint8_t dead;
+    float shadow; /* the ground height it is casting on, for its flat shadow */
+} NwNetplayCoopState;
+
+/* Send this phone's own Crash (co-op only; no-op otherwise or with no peer). */
+void nw_netplay_send_own(const NwNetplayCoopState *state);
+/* The other player's Crash, if their phone reported it recently. */
+bool nw_netplay_other_state(NwNetplayCoopState *out);
+
 /* The other player's pad, as this phone last heard it: the guests' pads on the
  * host, the host's on a guest. False while nobody else is here (or their pad
  * has gone quiet). Each phone runs its own copy of the level with its own
@@ -155,6 +176,7 @@ typedef enum NwNetplayType {
     NW_NETPLAY_LEAVE = 0x0E,
     NW_NETPLAY_HEARTBEAT = 0x0F,
     NW_NETPLAY_COOP_LEVEL = 0x10,
+    NW_NETPLAY_COOP_STATE = 0x11,
 } NwNetplayType;
 
 /* Payload sizes, fixed per type. */
@@ -171,6 +193,7 @@ typedef enum NwNetplayType {
 #define NW_NETPLAY_RACE_PROGRESS_SIZE 15 /* race u32, level i16, gems u16, crystals u16, finished u8, elapsed u32 */
 #define NW_NETPLAY_RACE_END_SIZE 4   /* race u32 */
 #define NW_NETPLAY_COOP_LEVEL_SIZE 2 /* level i16 */
+#define NW_NETPLAY_COOP_STATE_SIZE 56 /* NwNetplayCoopState, field by field */
 #define NW_NETPLAY_HEARTBEAT_SIZE 11 /* mode u8, players u8, race level i16, race u8, race_id u32, \
                                        host level i16 */
 
