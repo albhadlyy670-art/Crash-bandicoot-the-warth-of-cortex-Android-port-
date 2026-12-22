@@ -6,7 +6,7 @@
 146-C/C++: CMake Generate step failed.  Build files cannot be regenerated correctly.
 147-
 148:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
-149-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797934738152.json
+149-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797935291303.json
 150-
 151-FAILURE: Build failed with an exception.
 152-
@@ -43,31 +43,31 @@
 513-  CMake Generate step failed.  Build files cannot be regenerated correctly.
 514-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
 --
-934:CMake Error at CMakeLists.txt:159 (target_sources):
-935-  Cannot find source file:
-936-
-937-    src/net/lan.c
-938-
-939-
-940:CMake Error at CMakeLists.txt:131 (add_library):
-941-  No SOURCES given to target: crashwoc-nuworld
-942-
-943-
-944-CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
-945--- The CXX compiler identification is Clang 18.0.3
+874:CMake Error at CMakeLists.txt:159 (target_sources):
+875-  Cannot find source file:
+876-
+877-    src/net/lan.c
+878-
+879-
+880:CMake Error at CMakeLists.txt:131 (add_library):
+881-  No SOURCES given to target: crashwoc-nuworld
+882-
+883-
+884-CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+885--- The CXX compiler identification is Clang 18.0.3
 --
-1113:CMake Error at CMakeLists.txt:159 (target_sources):
-1114-  Cannot find source file:
-1115-
-1116-    src/net/lan.c
-1117-
-1118-
-1119:CMake Error at CMakeLists.txt:131 (add_library):
-1120-  No SOURCES given to target: crashwoc-nuworld
-1121-
-1122-
-1123-CMake Generate step failed.  Build files cannot be regenerated correctly.
-1124-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+1053:CMake Error at CMakeLists.txt:159 (target_sources):
+1054-  Cannot find source file:
+1055-
+1056-    src/net/lan.c
+1057-
+1058-
+1059:CMake Error at CMakeLists.txt:131 (add_library):
+1060-  No SOURCES given to target: crashwoc-nuworld
+1061-
+1062-
+1063-CMake Generate step failed.  Build files cannot be regenerated correctly.
+1064-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
 --
-1468:BUILD FAILED in 56s
-1469-22 actionable tasks: 22 executed
+1348:BUILD FAILED in 52s
+1349-22 actionable tasks: 22 executed
