@@ -1413,8 +1413,6 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
 #ifdef __ANDROID__
         void nw_gpu_timer_begin(void);
         nw_gpu_timer_begin();
-        void nw_lan_tick(void);
-        nw_lan_tick();
         Uint64 perf_a = SDL_GetTicksNS();
         const NwPacket *perf_p =
 #endif

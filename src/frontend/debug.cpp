@@ -497,8 +497,6 @@ extern double nw_perf_ms[5];
 extern unsigned nw_perf_n[12];
 extern int nw_perf_show;
 extern double nw_perf_gl_ms[3];
-bool nw_lan_enabled(void);
-void nw_lan_status(char *text, size_t size);
 }
 
 /* The speed overlay: what the game and the phone are doing, and what limits the frame rate. */
@@ -558,11 +556,10 @@ void nw_debug_frame(void)
 {
 #ifdef __ANDROID__
     bool perf = nw_perf_show != 0 && nw_debug.init;
-    bool lan = nw_lan_enabled() && nw_debug.init;
 #else
     bool perf = false;
 #endif
-    if (!nw_debug.shown && !nw_debug.prompt && !perf && !lan) {
+    if (!nw_debug.shown && !nw_debug.prompt && !perf) {
         return;
     }
     nw_ui_begin();
@@ -584,19 +581,6 @@ void nw_debug_frame(void)
 #ifdef __ANDROID__
     if (perf) {
         nw_perf_overlay();
-    }
-    if (lan) {
-        char text[200];
-        nw_lan_status(text, sizeof(text));
-        ImGuiIO &io = ImGui::GetIO();
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.1f, io.DisplaySize.y * 0.2f));
-        ImGui::SetNextWindowBgAlpha(0.55f);
-        ImGui::Begin("##lan", NULL,
-                     ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize |
-                         ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
-                         ImGuiWindowFlags_NoSavedSettings);
-        ImGui::TextUnformatted(text);
-        ImGui::End();
     }
 #endif
     nw_ui_end();
