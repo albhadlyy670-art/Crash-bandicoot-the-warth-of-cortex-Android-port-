@@ -1,46 +1,73 @@
-420:C/C++: /home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
-421-C/C++:     2 | #include "game/gametypes.h"
-422-C/C++:       |          ^~~~~~~~~~~~~~~~~~
-423-C/C++: 1 error generated.
-424-
-425:> Task :app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld] FAILED
-426-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797854130355.json
-427-
-428-FAILURE: Build failed with an exception.
-429-
-430:* What went wrong:
-431-Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld]'.
-432-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a'
-433-  [0/2] Re-checking globbed directories...
-434-  [1/393] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_sdl3.cpp.o
-435-  [2/393] Building C object CMakeFiles/nuworld_save.dir/src/save/ps2card.c.o
+141:C/C++: CMake Error at CMakeLists.txt:159 (target_sources):
+142-C/C++:   Cannot find source file:
+143-C/C++:     src/net/lan.c
+144:C/C++: CMake Error at CMakeLists.txt:131 (add_library):
+145-C/C++:   No SOURCES given to target: crashwoc-nuworld
+146-C/C++: CMake Generate step failed.  Build files cannot be regenerated correctly.
+147-
+148:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
+149-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797934465525.json
+150-
+151-FAILURE: Build failed with an exception.
+152-
+153:* What went wrong:
+154-Execution failed for task ':app:configureCMakeRelWithDebInfo[arm64-v8a]'.
+155-> [CXX1429] error when building with cmake using /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/CMakeLists.txt: -- The C compiler identification is Clang 18.0.3
+156-  -- The CXX compiler identification is Clang 18.0.3
+157-  -- Detecting C compiler ABI info
+158-  -- Detecting C compiler ABI info - done
 --
-1076:  FAILED: CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o 
-1077-  /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Mer-apk/Mer-apk/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -O2 -g -DNDEBUG -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -c /home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c
-1078:  /home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
-1079-      2 | #include "game/gametypes.h"
-1080-        |          ^~~~~~~~~~~~~~~~~~
-1081-  1 error generated.
-1082-  [364/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/net/lan.c.o
-1083-  [365/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o
+324:  CMake Error at CMakeLists.txt:159 (target_sources):
+325-    Cannot find source file:
+326-  
+327-      src/net/lan.c
+328-  
+329-  
+330:  CMake Error at CMakeLists.txt:131 (add_library):
+331-    No SOURCES given to target: crashwoc-nuworld
+332-  
+333-  
+334-  CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+335-  -- The CXX compiler identification is Clang 18.0.3
 --
-1778:FAILED: CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o 
-1779-/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Mer-apk/Mer-apk/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -O2 -g -DNDEBUG -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -c /home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c
-1780:/home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
-1781-    2 | #include "game/gametypes.h"
-1782-      |          ^~~~~~~~~~~~~~~~~~
-1783-1 error generated.
-1784-[364/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/net/lan.c.o
-1785-[365/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o
+503:  CMake Error at CMakeLists.txt:159 (target_sources):
+504-    Cannot find source file:
+505-  
+506-      src/net/lan.c
+507-  
+508-  
+509:  CMake Error at CMakeLists.txt:131 (add_library):
+510-    No SOURCES given to target: crashwoc-nuworld
+511-  
+512-  
+513-  CMake Generate step failed.  Build files cannot be regenerated correctly.
+514-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
 --
-2560:FAILED: CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o 
-2561-/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Mer-apk/Mer-apk/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Mer-apk/Mer-apk/android/app/.cxx/RelWithDebInfo/o1w1o55f/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -O2 -g -DNDEBUG -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -c /home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c
-2562:/home/runner/work/Mer-apk/Mer-apk/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
-2563-    2 | #include "game/gametypes.h"
-2564-      |          ^~~~~~~~~~~~~~~~~~
-2565-1 error generated.
-2566-[364/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/net/lan.c.o
-2567-[365/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o
+874:CMake Error at CMakeLists.txt:159 (target_sources):
+875-  Cannot find source file:
+876-
+877-    src/net/lan.c
+878-
+879-
+880:CMake Error at CMakeLists.txt:131 (add_library):
+881-  No SOURCES given to target: crashwoc-nuworld
+882-
+883-
+884-CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+885--- The CXX compiler identification is Clang 18.0.3
 --
-2607:BUILD FAILED in 1m 15s
-2608-27 actionable tasks: 27 executed
+1053:CMake Error at CMakeLists.txt:159 (target_sources):
+1054-  Cannot find source file:
+1055-
+1056-    src/net/lan.c
+1057-
+1058-
+1059:CMake Error at CMakeLists.txt:131 (add_library):
+1060-  No SOURCES given to target: crashwoc-nuworld
+1061-
+1062-
+1063-CMake Generate step failed.  Build files cannot be regenerated correctly.
+1064-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+--
+1348:BUILD FAILED in 56s
+1349-22 actionable tasks: 22 executed
