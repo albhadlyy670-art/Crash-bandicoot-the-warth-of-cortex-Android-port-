@@ -1,73 +1,73 @@
-141:C/C++: CMake Error at CMakeLists.txt:159 (target_sources):
-142-C/C++:   Cannot find source file:
-143-C/C++:     src/net/lan.c
-144:C/C++: CMake Error at CMakeLists.txt:131 (add_library):
-145-C/C++:   No SOURCES given to target: crashwoc-nuworld
-146-C/C++: CMake Generate step failed.  Build files cannot be regenerated correctly.
-147-
-148:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
-149-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797934465525.json
+144:C/C++: CMake Error at CMakeLists.txt:159 (target_sources):
+145-C/C++:   Cannot find source file:
+146-C/C++:     src/net/lan.c
+147:C/C++: CMake Error at CMakeLists.txt:131 (add_library):
+148-C/C++:   No SOURCES given to target: crashwoc-nuworld
+149-C/C++: CMake Generate step failed.  Build files cannot be regenerated correctly.
 150-
-151-FAILURE: Build failed with an exception.
-152-
-153:* What went wrong:
-154-Execution failed for task ':app:configureCMakeRelWithDebInfo[arm64-v8a]'.
-155-> [CXX1429] error when building with cmake using /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/CMakeLists.txt: -- The C compiler identification is Clang 18.0.3
-156-  -- The CXX compiler identification is Clang 18.0.3
-157-  -- Detecting C compiler ABI info
-158-  -- Detecting C compiler ABI info - done
+151:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
+152-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797934630098.json
+153-
+154-FAILURE: Build failed with an exception.
+155-
+156:* What went wrong:
+157-Execution failed for task ':app:configureCMakeRelWithDebInfo[arm64-v8a]'.
+158-> [CXX1429] error when building with cmake using /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/CMakeLists.txt: -- The C compiler identification is Clang 18.0.3
+159-  -- The CXX compiler identification is Clang 18.0.3
+160-  -- Detecting C compiler ABI info
+161-  -- Detecting C compiler ABI info - done
 --
-324:  CMake Error at CMakeLists.txt:159 (target_sources):
-325-    Cannot find source file:
-326-  
-327-      src/net/lan.c
-328-  
+327:  CMake Error at CMakeLists.txt:159 (target_sources):
+328-    Cannot find source file:
 329-  
-330:  CMake Error at CMakeLists.txt:131 (add_library):
-331-    No SOURCES given to target: crashwoc-nuworld
+330-      src/net/lan.c
+331-  
 332-  
-333-  
-334-  CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
-335-  -- The CXX compiler identification is Clang 18.0.3
+333:  CMake Error at CMakeLists.txt:131 (add_library):
+334-    No SOURCES given to target: crashwoc-nuworld
+335-  
+336-  
+337-  CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+338-  -- The CXX compiler identification is Clang 18.0.3
 --
-503:  CMake Error at CMakeLists.txt:159 (target_sources):
-504-    Cannot find source file:
-505-  
-506-      src/net/lan.c
-507-  
+506:  CMake Error at CMakeLists.txt:159 (target_sources):
+507-    Cannot find source file:
 508-  
-509:  CMake Error at CMakeLists.txt:131 (add_library):
-510-    No SOURCES given to target: crashwoc-nuworld
+509-      src/net/lan.c
+510-  
 511-  
-512-  
-513-  CMake Generate step failed.  Build files cannot be regenerated correctly.
-514-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+512:  CMake Error at CMakeLists.txt:131 (add_library):
+513-    No SOURCES given to target: crashwoc-nuworld
+514-  
+515-  
+516-  CMake Generate step failed.  Build files cannot be regenerated correctly.
+517-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
 --
-874:CMake Error at CMakeLists.txt:159 (target_sources):
-875-  Cannot find source file:
-876-
-877-    src/net/lan.c
-878-
+877:CMake Error at CMakeLists.txt:159 (target_sources):
+878-  Cannot find source file:
 879-
-880:CMake Error at CMakeLists.txt:131 (add_library):
-881-  No SOURCES given to target: crashwoc-nuworld
+880-    src/net/lan.c
+881-
 882-
-883-
-884-CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
-885--- The CXX compiler identification is Clang 18.0.3
+883:CMake Error at CMakeLists.txt:131 (add_library):
+884-  No SOURCES given to target: crashwoc-nuworld
+885-
+886-
+887-CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+888--- The CXX compiler identification is Clang 18.0.3
 --
-1053:CMake Error at CMakeLists.txt:159 (target_sources):
-1054-  Cannot find source file:
-1055-
-1056-    src/net/lan.c
-1057-
+1056:CMake Error at CMakeLists.txt:159 (target_sources):
+1057-  Cannot find source file:
 1058-
-1059:CMake Error at CMakeLists.txt:131 (add_library):
-1060-  No SOURCES given to target: crashwoc-nuworld
+1059-    src/net/lan.c
+1060-
 1061-
-1062-
-1063-CMake Generate step failed.  Build files cannot be regenerated correctly.
-1064-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+1062:CMake Error at CMakeLists.txt:131 (add_library):
+1063-  No SOURCES given to target: crashwoc-nuworld
+1064-
+1065-
+1066-CMake Generate step failed.  Build files cannot be regenerated correctly.
+1067-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
 --
-1348:BUILD FAILED in 56s
-1349-22 actionable tasks: 22 executed
+1351:BUILD FAILED in 1m
+1352-25 actionable tasks: 25 executed
