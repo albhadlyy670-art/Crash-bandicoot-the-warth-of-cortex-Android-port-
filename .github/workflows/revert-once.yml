@@ -1,0 +1,26 @@
+name: Revert to before multiplayer (runs once)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/revert-once.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  revert:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Restore the source of commit c3f6c0a
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git read-tree -u --reset c3f6c0adbea096ef9ca29044ef1daf192d7ee11a
+          git checkout HEAD -- .github
+          git add -A
+          git status --short | head -40
+          git commit -m "Revert the source to before the multiplayer files (c3f6c0a)" || echo "nothing to change"
+          git push origin HEAD:main
