@@ -1,73 +1,46 @@
-141:C/C++: CMake Error at CMakeLists.txt:159 (target_sources):
-142-C/C++:   Cannot find source file:
-143-C/C++:     src/net/lan.c
-144:C/C++: CMake Error at CMakeLists.txt:131 (add_library):
-145-C/C++:   No SOURCES given to target: crashwoc-nuworld
-146-C/C++: CMake Generate step failed.  Build files cannot be regenerated correctly.
-147-
-148:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
-149-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797935645773.json
-150-
-151-FAILURE: Build failed with an exception.
-152-
-153:* What went wrong:
-154-Execution failed for task ':app:configureCMakeRelWithDebInfo[arm64-v8a]'.
-155-> [CXX1429] error when building with cmake using /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/CMakeLists.txt: -- The C compiler identification is Clang 18.0.3
-156-  -- The CXX compiler identification is Clang 18.0.3
-157-  -- Detecting C compiler ABI info
-158-  -- Detecting C compiler ABI info - done
+422:C/C++: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
+423-C/C++:     2 | #include "game/gametypes.h"
+424-C/C++:       |          ^~~~~~~~~~~~~~~~~~
+425-C/C++: 1 error generated.
+426-
+427:> Task :app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld] FAILED
+428-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1797935911634.json
+429-
+430-FAILURE: Build failed with an exception.
+431-
+432:* What went wrong:
+433-Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld]'.
+434-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a'
+435-  [0/2] Re-checking globbed directories...
+436-  [1/393] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_opengl3.cpp.o
+437-  [2/393] Building C object CMakeFiles/nuworld_vfs.dir/src/platform/paths.c.o
 --
-324:  CMake Error at CMakeLists.txt:159 (target_sources):
-325-    Cannot find source file:
-326-  
-327-      src/net/lan.c
-328-  
-329-  
-330:  CMake Error at CMakeLists.txt:131 (add_library):
-331-    No SOURCES given to target: crashwoc-nuworld
-332-  
-333-  
-334-  CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
-335-  -- The CXX compiler identification is Clang 18.0.3
+1078:  FAILED: CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o 
+1079-  /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -O2 -g -DNDEBUG -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -c /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c
+1080:  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
+1081-      2 | #include "game/gametypes.h"
+1082-        |          ^~~~~~~~~~~~~~~~~~
+1083-  1 error generated.
+1084-  [364/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/net/lan.c.o
+1085-  [365/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o
 --
-503:  CMake Error at CMakeLists.txt:159 (target_sources):
-504-    Cannot find source file:
-505-  
-506-      src/net/lan.c
-507-  
-508-  
-509:  CMake Error at CMakeLists.txt:131 (add_library):
-510-    No SOURCES given to target: crashwoc-nuworld
-511-  
-512-  
-513-  CMake Generate step failed.  Build files cannot be regenerated correctly.
-514-  	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
+1780:FAILED: CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o 
+1781-/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -O2 -g -DNDEBUG -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -c /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c
+1782:/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
+1783-    2 | #include "game/gametypes.h"
+1784-      |          ^~~~~~~~~~~~~~~~~~
+1785-1 error generated.
+1786-[364/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/net/lan.c.o
+1787-[365/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o
 --
-934:CMake Error at CMakeLists.txt:159 (target_sources):
-935-  Cannot find source file:
-936-
-937-    src/net/lan.c
-938-
-939-
-940:CMake Error at CMakeLists.txt:131 (add_library):
-941-  No SOURCES given to target: crashwoc-nuworld
-942-
-943-
-944-CMake Generate step failed.  Build files cannot be regenerated correctly. : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
-945--- The CXX compiler identification is Clang 18.0.3
+2562:FAILED: CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o 
+2563-/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DIMGUI_DISABLE_OBSOLETE_FUNCTIONS -DIMGUI_IMPL_OPENGL_ES3 -DNW_WITH_GAME -Dcrashwoc_nuworld_EXPORTS -I/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/Headers/include -isystem /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-Headers/include -isystem /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a/_deps/imgui-src -isystem /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a/_deps/imgui-src/backends -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security  -O2 -g -DNDEBUG -std=gnu11 -fPIC -Wall -Wextra -MD -MT CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -MF CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o.d -o CMakeFiles/crashwoc-nuworld.dir/src/port/lanhook.c.o -c /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c
+2564:/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/port/lanhook.c:2:10: fatal error: 'game/gametypes.h' file not found
+2565-    2 | #include "game/gametypes.h"
+2566-      |          ^~~~~~~~~~~~~~~~~~
+2567-1 error generated.
+2568-[364/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/net/lan.c.o
+2569-[365/393] Building C object CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o
 --
-1113:CMake Error at CMakeLists.txt:159 (target_sources):
-1114-  Cannot find source file:
-1115-
-1116-    src/net/lan.c
-1117-
-1118-
-1119:CMake Error at CMakeLists.txt:131 (add_library):
-1120-  No SOURCES given to target: crashwoc-nuworld
-1121-
-1122-
-1123-CMake Generate step failed.  Build files cannot be regenerated correctly.
-1124-	at com.android.build.gradle.internal.cxx.process.ExecuteProcessKt.execute(ExecuteProcess.kt:288)
---
-1468:BUILD FAILED in 39s
-1469-22 actionable tasks: 22 executed
+2609:BUILD FAILED in 1m 45s
+2610-27 actionable tasks: 27 executed
