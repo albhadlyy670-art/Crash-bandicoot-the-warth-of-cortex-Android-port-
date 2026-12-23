@@ -65,5 +65,9 @@ void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
         nw_crunch_draw();
         nw_hitboxes_draw();
         nw_coop_draw_other(); /* the other player's Crash, where the engine skips it */
+    } else if (c == &Character[1] && count == 8 && render) {
+        /* The level's own batch: the engine draws the other player too, but not
+         * their vehicle (gameplay/coop.c draws that itself). */
+        nw_coop_draw_other();
     }
 }

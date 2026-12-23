@@ -114,7 +114,8 @@ jump, spin, break crates and take hits with the game's own movement code.
 
 The world is shared: a crate either player breaks breaks on both phones, a checkpoint either player takes becomes
 both players' respawn, and enemies either player kills go on both. Gems and crystals count for both, including the
-ones from a level only one of you played, so both saves show them.
+ones from a level only one of you played, so both saves show them - and a player who joins later is sent the
+whole save's progress, finished levels and gems included, so the two phones agree on the statistics.
 
 Each player picks their own level (the host does not move the guest anywhere), and the warp room is shared: stay
 there and you can run around together. In the same level you see each other; in different levels you simply do not
@@ -123,9 +124,11 @@ see each other until you meet again.
 The camera is the game's single camera and it follows the Crash in *your* hands, so nothing pans away from you:
 the other player's Crash is leashed to yours, and when it is left behind or knocked out it comes back beside you
 (its deaths cost nobody a life). You see them spin when they attack with square, and in a vehicle level you see
-them riding their own vehicle. Each phone's own Crash is the level's Crash, and the other player's is Crash too
-(Coco beside Crash when the level loaded her, so the two are easy to tell apart). It works in the warp room and in
-the vehicles too.
+them riding their own vehicle - the cart, the plane, the board, whichever the level gives you - because the
+port draws the other player's vehicle itself. A boss you are fighting shows the same health bar on both
+phones: the bar is the lower of what either of you has taken off it. Each phone's own Crash is the level's
+Crash, and the other player's is Crash too (Coco beside Crash when the level loaded her, so the two are easy to
+tell apart). It works in the warp room and in the vehicles too.
 
 Co-op is two players: a second guest joins the game but the Crash drawn beside you is the last one to report.
 
