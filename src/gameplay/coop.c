@@ -6,6 +6,7 @@
 
 #include "game/creature.h"
 #include "game/gametypes.h"
+#include "numath/numtx.h"
 #include "nups2/ps2ctl.h"
 #include "platform/log.h"
 #include "platform/netplay.h"
@@ -22,6 +23,7 @@ extern struct game_s Game;
 extern s32 USELIGHTS;
 extern s32 LIGHTCREATURES;
 void GetLights(struct nuvec_s *pos, struct Nearest_Light_s *lights, s32 mode);
+extern void SetCreatureLights(struct creature_s *c); /* lights -> c->lights, for a model the port draws */
 /* The level's data and the flags the engine's own creature draw depends on. */
 extern struct ldata_s *LDATA;
 extern s32 level_part_2;
@@ -50,6 +52,7 @@ enum {
     NW_COOP_WORLD_GEMS = 3,  /* no longer sent: totals are worked out from the flags */
     NW_COOP_WORLD_ENEMY = 4, /* AITab index: that enemy was killed */
     NW_COOP_WORLD_PROGRESS = 5, /* a level (or hub) gained flag bits */
+    NW_COOP_WORLD_OBJECTIVE = 6, /* boss / level objectives (the bar at the top) */
 };
 /* Every event says which level it happened in (bytes 20-21): a change in one
  * player's level must not touch the other player's. */
@@ -95,6 +98,16 @@ static struct nuvec_s nw_coop_start_here; /* where a checkpoint from them points
 static u16 nw_coop_lev_seen[NW_COOP_LEVELS];
 static u8 nw_coop_hub_seen[NW_COOP_HUBS];
 static bool nw_coop_progress_known;
+static bool nw_coop_had_other; /* a player 2 is here: a new one gets everything */
+
+/* The boss / level objectives (hova blimps, battleships, boss hit points): both
+ * phones show the ones either player has driven down. */
+static s32 nw_coop_objective;
+static s32 nw_coop_objective_level = -1000;
+static s32 nw_coop_objective_sent = -1;
+static s32 nw_coop_objective_age;
+static bool nw_coop_objective_known;
+static bool nw_coop_objective_was_up; /* they had a value above zero: a later zero is a kill */
 /* Enemies: which creature slot holds which level-authored enemy, and whether it
  * was alive last frame. AITab indices are the level's own, so the same index is
  * the same enemy on the other phone. */
@@ -316,18 +329,80 @@ void nw_coop_report(char *out, size_t size)
              nw_coop_have_input ? 1 : 0, (int)nw_coop_refused);
 }
 
+/* The objectives both players see: the lower of ours and theirs, for the level
+ * we are in. Called from the retail getter (patched), which is what the panel
+ * draws the boss bar from and what the game asks when a level is won. */
+s32 nw_coop_objectives(s32 local)
+{
+    if (!nw_coop_wanted_on || !nw_coop_objective_known) {
+        return local;
+    }
+    if (nw_coop_objective_level != (s32)Level || nw_coop_objective_age > 120) {
+        return local; /* their number is not about this level (or too old) */
+    }
+    return local < nw_coop_objective ? local : nw_coop_objective;
+}
+
+/* Vehicles drawn from their own state (the rider's seat, the wings, the gun)
+ * rather than as a model on the crash: the copy cannot have that state, so the
+ * port draws the model itself for those. */
+static bool nw_coop_special_vehicle(s32 v)
+{
+    return v == 0x63 || v == 0x36 || v == 0x81 || v == 0x53 || v == 0x8B || v == 0x99;
+}
+
+/* The other player's vehicle, drawn by the port for the vehicles above (and for
+ * any vehicle while this phone's own Crash is not in one). */
+static void nw_coop_draw_vehicle(struct creature_s *c)
+{
+    struct numtx_s mC;
+    struct nuvec_s s;
+    struct CharacterModel *model;
+    s32 v = c->obj.vehicle;
+
+    if (v < 0 || v > 190) {
+        return;
+    }
+    if (VEHICLECONTROL == 1 && !nw_coop_special_vehicle(v)) {
+        return; /* the engine draws this one, round the other player properly */
+    }
+    if (CRemap[v] < 0 || CRemap[v] >= 48) {
+        return;
+    }
+    model = &CModel[CRemap[v]];
+    if (model->obj == NULL) {
+        return;
+    }
+    s.x = s.y = s.z = c->obj.SCALE;
+    NuMtxSetScale(&mC, &s);
+    NuMtxRotateY(&mC, c->obj.hdg + 0x8000);
+    NuMtxRotateZ(&mC, c->obj.zrot);
+    NuMtxRotateX(&mC, c->obj.xrot);
+    NuMtxTranslate(&mC, &c->obj.pos);
+    SetCreatureLights(c);
+    DrawCharacterModel(model, &c->obj.anim, &mC, NULL, 1, NULL, &c->mtxLOCATOR[1][0],
+                       &c->momLOCATOR[1][0], &c->obj);
+}
+
 void nw_coop_draw_other(void)
 {
     /* The engine draws slots 1..8 in one batch, but only in a normal level, on
      * a normal frame, outside a cutscene (game/main.c). Where it does not, this
      * draws the other player's Crash so both players are always on screen. */
+    struct creature_s *c = nw_coop_p2();
     bool batch = level_part_2 == 0 && cut_on == 0 && DRAWCREATUREHACK != 0 && LDATA != NULL &&
                  (LDATA->flags & 1) != 0;
 
-    if (!nw_coop_live || batch) {
+    if (!nw_coop_live) {
         return;
     }
-    DrawCreatures(nw_coop_p2(), 1, 1, 1);
+    /* Their vehicle first, then the Crash on it (or the whole Crash here when
+     * the engine's batch does not draw it). */
+    nw_coop_draw_vehicle(c);
+    if (batch) {
+        return;
+    }
+    DrawCreatures(c, 1, 1, 1);
 }
 
 /* The lights a creature is lit by: the engine gathers them in the loop that
@@ -419,16 +494,15 @@ static void nw_coop_apply(struct creature_s *c, const NwNetplayCoopState *st)
      * bit 0), which the engine sets for the local player alone. */
     c->obj.vehicle = st->vehicle;
     c->obj.vehicle_frame = st->vehicle_frame;
+    /* The retail draw only spins a Crash and only mounts a vehicle for one
+     * (obj.flags bit 0), and only for the level's own player: mark the copy as
+     * a Crash while it spins, or while it rides a vehicle the engine can draw.
+     * The plane, the jeep, the glider and the atlas are drawn by the port
+     * (nw_coop_draw_vehicle) instead. */
     {
-        /* The jeep, the glider and the atlas are drawn from their own state
-         * (player->Buggy and the like), which this copy does not have: there it
-         * keeps being drawn as the other player's Crash riding along, rather
-         * than drawing nothing at all. */
-        int16_t v = st->vehicle;
-        bool special_vehicle = v == 0x63 || v == 0x36 || v == 0x81 || v == 0x53 || v == 0x8B || v == 0x99;
-        bool draw_as_crash = (st->spin != 0 && c->obj.character == 0) ||
-                             (v >= 0 && VEHICLECONTROL == 1 && !special_vehicle);
-        if (draw_as_crash) {
+        bool retail_vehicle = st->vehicle >= 0 && VEHICLECONTROL == 1 && !nw_coop_special_vehicle(st->vehicle);
+
+        if ((st->spin != 0 && c->obj.character == 0) || retail_vehicle) {
             c->obj.flags |= 1;
         } else {
             c->obj.flags &= ~1u;
@@ -446,6 +520,10 @@ s32 CrateOff(struct crategroup_s *group, struct cratecube_s *crate, s32 how, s32
 s32 KillGameObject(struct obj_s *obj, s32 anim); /* how the game kills anything */
 extern struct obj_s *pObj[64];                   /* the level's live objects */
 extern void CalculateGamePercentage(struct game_s *game); /* gems, crystals and percent from the level flags */
+/* The local objectives, and the shared ones: the retail getter is wrapped by
+ * port/patches/90-coop/src/game/vehicle.c.patch, so a boss hurt on one phone
+ * shows the same bar on the other. */
+s32 nw_coop_local_objectives;
 
 static struct crategroup_s *nw_coop_crate_group(s32 index)
 {
@@ -572,6 +650,8 @@ static void nw_coop_world_frame(void)
         nw_coop_crate_known = false;
         nw_coop_start_known = false;
         nw_coop_enemy_known = false; /* the new level's enemies are its own */
+        nw_coop_objective_known = false; /* a previous level's numbers are not this one's */
+        nw_coop_objective_was_up = false;
     }
 
     /* Crates: one going out here is one broken here, ours or the AI's. */
@@ -643,6 +723,39 @@ static void nw_coop_world_frame(void)
      * that level in Game.level[] (the panel's totals are worked out from those
      * bits). Bit by bit, only bits never sent yet - a level that rewinds its
      * own flags while it runs must not tell the other phone to forget. */
+    /* A player 2 who has just arrived gets everything this phone has: the
+     * progress below is sent as "bits never sent before", so forget what was
+     * sent and the whole save goes out again. */
+    {
+        bool other = nw_netplay_other_here();
+        if (other && !nw_coop_had_other) {
+            for (s32 i = 0; i < NW_COOP_LEVELS; i++) {
+                nw_coop_lev_seen[i] = 0;
+            }
+            for (s32 i = 0; i < NW_COOP_HUBS; i++) {
+                nw_coop_hub_seen[i] = 0;
+            }
+            nw_coop_progress_known = true;
+            nw_coop_objective_sent = -1;
+            nw_log_info(NW_LOG_GAME, "coop: player 2 here, sending this save's progress");
+        }
+        nw_coop_had_other = other;
+    }
+
+    /* The boss / level objectives: the bar both players watch. */
+    if (nw_coop_local_objectives != nw_coop_objective_sent) {
+        memset(ev, 0, sizeof(ev));
+        ev[0] = NW_COOP_WORLD_OBJECTIVE;
+        ev[1] = (uint8_t)(nw_coop_local_objectives & 0xFF);
+        ev[2] = (uint8_t)((nw_coop_local_objectives >> 8) & 0xFF);
+        nw_coop_world_tag(ev);
+        nw_netplay_send_world(ev, sizeof(ev));
+        nw_coop_objective_sent = nw_coop_local_objectives;
+    }
+    if (nw_coop_objective_age < 1000000) {
+        nw_coop_objective_age++; /* their number goes stale if they leave the level */
+    }
+
     if (!nw_coop_progress_known) {
         for (s32 i = 0; i < NW_COOP_LEVELS; i++) {
             nw_coop_lev_seen[i] = Game.level[i].flags;
@@ -714,6 +827,22 @@ static void nw_coop_world_frame(void)
             nw_coop_start_seen = nw_coop_start_here;
             nw_coop_start_known = true;
             break;
+        case NW_COOP_WORLD_OBJECTIVE: {
+            s32 v = (s32)ev[1] | ((s32)ev[2] << 8);
+            /* A zero before they have had anything above zero is "not started"
+             * (the objectives read 0 before the boss or the arena exists), not
+             * a win: adopting it would end this level the moment they join. */
+            if (v > 0 || nw_coop_objective_was_up) {
+                nw_coop_objective = v;
+                nw_coop_objective_level = (s32)Level;
+                nw_coop_objective_age = 0;
+                nw_coop_objective_known = true;
+            }
+            if (v > 0) {
+                nw_coop_objective_was_up = true;
+            }
+            break;
+        }
         case NW_COOP_WORLD_PROGRESS: {
             bool gained = false;
             if (ev[1] == 0) {

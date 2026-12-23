@@ -1,0 +1,32 @@
+--- a/src/game/vehicle.c
++++ b/src/game/vehicle.c
+@@ -9170,7 +9170,13 @@
+ 
+ extern s32 GetCurrentFireBossObjectives(void);
+ 
+-s32 GetCurrentLevelObjectives(void)
++/* Port: the co-op shares these (src/gameplay/coop.c). The value the game asks
++ * for is the lower of what either player has driven it down to, so a boss hurt
++ * on one phone shows the same bar on the other. */
++extern s32 nw_coop_local_objectives;
++extern s32 nw_coop_objectives(s32 local);
++
++s32 GetCurrentLevelObjectivesRetail(void)
+ {
+     switch (Level) {
+     case 0xD:
+@@ -9193,6 +9199,14 @@
+ }
+ 
+ 
++s32 GetCurrentLevelObjectives(void)
++{
++    s32 local = GetCurrentLevelObjectivesRetail();
++
++    nw_coop_local_objectives = local;
++    return nw_coop_objectives(local);
++}
++
+ 
+ extern s32 D_005B7C94[];
+ #define earthboss_whacko D_005B7C94
