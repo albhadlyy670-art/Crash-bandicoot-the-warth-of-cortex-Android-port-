@@ -497,6 +497,8 @@ extern double nw_perf_ms[5];
 extern unsigned nw_perf_n[12];
 extern int nw_perf_show;
 extern double nw_perf_gl_ms[3];
+int nw_video_quality_mode(void);
+int nw_backend_msaa(void);
 }
 
 /* The speed overlay: what the game and the phone are doing, and what limits the frame rate. */
@@ -504,6 +506,7 @@ static void nw_perf_overlay(void)
 {
     double shown = nw_perf_ms[0], game = nw_perf_ms[1], draw = nw_perf_ms[2], swap = nw_perf_ms[3];
     double gpu = nw_perf_ms[4];
+    int mode = nw_video_quality_mode();
     char verdict_text[96];
     const char *verdict = "full speed";
     ImVec4 color(0.4f, 1.0f, 0.4f, 1.0f);
@@ -534,6 +537,8 @@ static void nw_perf_overlay(void)
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                      ImGuiWindowFlags_NoSavedSettings);
+    ImGui::Text("picture: %d dot%s   anti-aliasing %dx   gem reflections %s", mode + 1, mode ? "s" : "", nw_backend_msaa(),
+                mode == 2 ? "on" : "off");
     ImGui::Text("shown %.0f fps   game %.0f fps   frame %.1f ms", shown, game, shown > 0.0 ? 1000.0 / shown : 0.0);
     ImGui::Text("drawing %.1f ms   waiting for the screen %.1f ms", draw, swap);
     ImGui::Text("draws %u   GL calls %u (skipped %u)   uniforms %u (skipped %u)", nw_perf_n[0], nw_perf_n[1],
