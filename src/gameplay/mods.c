@@ -431,17 +431,22 @@ static void nw_mods_nitro_blast(struct nuvec_s *at)
     struct obj_s hit;
 
     pos.y += 0.25f; /* where a crate's own kaboom sits above its middle */
-    AddKaboom(0x20, &pos, 0.0f);
-    GameSfx(0x33, &pos);
-    JudderGameCamera(&GameCam[0], 0.5f, 0);
     SDL_memset(&hit, 0, sizeof(hit));
     hit.pos = *at;
-    hit.bot = -0.1f;
-    hit.top = 0.1f;
+    hit.bot = -0.75f;
+    hit.top = 0.75f;
     hit.SCALE = 1.0f;
     hit.RADIUS = NW_MODS_NITRO_RADIUS;
-    hit.attack = 0;
-    HitCrates(&hit, 1);
+    hit.invincible = 1; /* nothing to kill: this is a plain object, not the player */
+    /* The nitro's own kaboom hangs its sprite off the crate it broke (temp_pCrate), and that
+       pointer is cleared every frame, so only a shot that found a crate may ask for it. */
+    if (HitCrates(&hit, 1) != 0) {
+        AddKaboom(0x20, &pos, 0.0f);
+    } else {
+        AddKaboom(8, &pos, 0.0f);
+    }
+    GameSfx(0x33, &pos);
+    JudderGameCamera(&GameCam[0], 0.5f, 0);
     HitCreatures(&hit, 1, 2);
 }
 
@@ -458,6 +463,7 @@ void nw_mods_shot_fired(int slot)
 {
     if (slot >= 0 && slot < NW_MODS_SHOTS) {
         nw_mods.shot[slot] = true;
+        nw_mods_body(NW_MODS_BODY_NITRO, NW_MODS_NITRO_CHARACTER, NW_MODS_NITRO_BYTES); /* not in a draw pass */
     }
 }
 
