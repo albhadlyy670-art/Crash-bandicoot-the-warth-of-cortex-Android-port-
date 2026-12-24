@@ -10,6 +10,7 @@
 #include "nucore/nucoretypes.h"
 #include "nucore/nufile.h"
 #include "nu3d/nucamera.h"
+#include "game/crate.h"
 #include "numath/numtx.h"
 #include "nups2/ps2ctl.h"
 #include "platform/log.h"
@@ -26,6 +27,12 @@ extern s32 ExtraMoves, VEHICLECONTROL, GameMode, Level, new_mode, new_level, Liv
 extern struct game_s Game; /* where a lost life is counted too */
 extern struct GLIDERSTRUCT PlayerGlider;
 extern struct NEWBUGGY PlayerAtlas;
+extern struct wumpa_s Wumpa[320];
+extern s32 i_tempwumpa;
+extern void AddKaboom(s32 type, struct nuvec_s *pos, f32 radius);
+extern void JudderGameCamera(struct cammtx_s *cam, f32 time, struct nuvec_s *pos);
+extern void GameSfx(s32 sfx, struct nuvec_s *pos);
+extern s32 HitCreatures(struct obj_s *obj, s32 destroy, s32 type);
 extern struct cammtx_s GameCam[];
 extern struct nucamera_s *pNuCam;
 void ResetAtlas(struct creature_s *c);
@@ -70,6 +77,7 @@ static const struct {
     { "noclip", "NOCLIP" },
     { "plane", "PLANE" },
     { "atlas", "ATLAS BALL" },
+    { "nitro_bazooka", "NITRO BAZOOKA" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -176,8 +184,22 @@ void nw_mods_toggle(int mod)
 /* The creatures' own models, out of chars.dat, for the levels whose model list never loaded them. */
 #define NW_MODS_PLANE_CHARACTER 0x36
 #define NW_MODS_ATLAS_CHARACTER 0x53
+#define NW_MODS_NITRO_CHARACTER 0x4D /* crates\nitroexp: the green TNT */
 #define NW_MODS_PLANE_BYTES 0x200000u
 #define NW_MODS_ATLAS_BYTES 0x200000u
+#define NW_MODS_NITRO_BYTES 0x200000u
+/* One per model the mods draw themselves. */
+#define NW_MODS_BODY_PLANE 0
+#define NW_MODS_BODY_ATLAS 1
+#define NW_MODS_BODY_NITRO 2
+#define NW_MODS_BODIES 3
+
+/* A bazooka shot: the fruit slots retail fires into, its blast, and the crate drawn in the fruit's place. */
+#define NW_MODS_SHOTS 64   /* Wumpa[0x100 .. 0x13F], AddFlyingWumpa's own ring */
+#define NW_MODS_SHOT_FIRST 0x100
+#define NW_MODS_NITRO_RADIUS 1.25f /* of a crate and a half, the way a nitro takes what is around it */
+#define NW_MODS_NITRO_SCALE 0.25f  /* CData's own scale for a crate: half a unit of TNT */
+#define NW_MODS_NITRO_SPIN 0x600
 #define NW_MODS_PLANE_LIFT_DEGREES 15.0f /* DrawGlider's tilt for every level but the tornado and Crashteroids */
 #define NW_MODS_PLANE_RAD (32768.0f / 180.0f)
 
@@ -201,7 +223,10 @@ static struct {
         struct NUHGOBJ_s *obj;
         void *buf;
         bool tried;
-    } body[2];
+    } body[NW_MODS_BODIES];
+    bool shot[NW_MODS_SHOTS];         /* a nitro shot in the air, by slot */
+    signed char shot_active[NW_MODS_SHOTS]; /* its active while DrawWumpa is hidden from it */
+    u16 spin;                         /* the crate's own turn, as it flies */
 } nw_mods;
 
 enum { NW_MODS_RIDE_NONE, NW_MODS_RIDE_PLANE, NW_MODS_RIDE_ATLAS };
@@ -326,7 +351,7 @@ static void nw_mods_plane_take_off(struct creature_s *c)
     c->obj.flags |= 1; /* DrawCreatures' vehicle branch, as the flying levels have it */
     c->Buggy = (struct NEWBUGGY *)&PlayerGlider;
     VEHICLECONTROL = 1;
-    nw_mods_body(NW_MODS_RIDE_PLANE, NW_MODS_PLANE_CHARACTER, NW_MODS_PLANE_BYTES);
+    nw_mods_body(NW_MODS_BODY_PLANE, NW_MODS_PLANE_CHARACTER, NW_MODS_PLANE_BYTES);
     nw_log_warn(NW_LOG_APP, "mods: plane up at %.1f %.1f %.1f (level %d)", pos.x, pos.y, pos.z, (int)Level);
 }
 
@@ -339,7 +364,7 @@ static void nw_mods_plane_land(struct creature_s *c)
 /* The body retail could not find, under the player's own Crash, at the glider's own angles. */
 static void nw_mods_plane_draw(void)
 {
-    struct NUHGOBJ_s *body = nw_mods.body[NW_MODS_RIDE_PLANE].obj;
+    struct NUHGOBJ_s *body = nw_mods.body[NW_MODS_BODY_PLANE].obj;
     if (!body || CRemap[NW_MODS_PLANE_CHARACTER] != -1) {
         return; /* no body, or this level had the plane already */
     }
@@ -368,7 +393,7 @@ static void nw_mods_atlas_enter(struct creature_s *c)
     c->obj.invincible = NW_MODS_INVINCIBLE;
     c->obj.flags |= 1;
     VEHICLECONTROL = 1;
-    nw_mods_body(NW_MODS_RIDE_ATLAS, NW_MODS_ATLAS_CHARACTER, NW_MODS_ATLAS_BYTES);
+    nw_mods_body(NW_MODS_BODY_ATLAS, NW_MODS_ATLAS_CHARACTER, NW_MODS_ATLAS_BYTES);
     nw_log_warn(NW_LOG_APP, "mods: atlasphere at %.1f %.1f %.1f (level %d)", c->obj.pos.x, c->obj.pos.y,
                 c->obj.pos.z, (int)Level);
 }
@@ -385,7 +410,7 @@ bool nw_mods_draw_atlas(struct creature_s *c)
     if (nw_mods.ride != NW_MODS_RIDE_ATLAS || c != player) {
         return false;
     }
-    struct NUHGOBJ_s *body = nw_mods.body[NW_MODS_RIDE_ATLAS].obj;
+    struct NUHGOBJ_s *body = nw_mods.body[NW_MODS_BODY_ATLAS].obj;
     if (!body) {
         return true; /* no body to draw beats retail's stray one */
     }
@@ -394,6 +419,105 @@ bool nw_mods_draw_atlas(struct creature_s *c)
     NuMtxTranslate(&m, &PlayerAtlas.ball_pos);
     NuHGobjRndr(body, &m, 1, NULL);
     return true;
+}
+
+/* --- the nitro shot --------------------------------------------------------------------------- */
+
+/* The blast a nitro crate leaves, where the shot stopped: retail's own kaboom and sound, then
+   retail's crate and creature hits at a nitro's reach. */
+static void nw_mods_nitro_blast(struct nuvec_s *at)
+{
+    struct nuvec_s pos = *at;
+    struct obj_s hit;
+
+    pos.y += 0.25f; /* where a crate's own kaboom sits above its middle */
+    AddKaboom(0x20, &pos, 0.0f);
+    GameSfx(0x33, &pos);
+    JudderGameCamera(&GameCam[0], 0.5f, 0);
+    SDL_memset(&hit, 0, sizeof(hit));
+    hit.pos = *at;
+    hit.bot = -0.1f;
+    hit.top = 0.1f;
+    hit.SCALE = 1.0f;
+    hit.RADIUS = NW_MODS_NITRO_RADIUS;
+    hit.attack = 0;
+    HitCrates(&hit, 1);
+    HitCreatures(&hit, 1, 2);
+}
+
+/* AddFlyingWumpa, before retail: which slot the shot is about to go into. */
+int nw_mods_shot_slot(int destroy)
+{
+    if (!nw_mods_on[NW_MOD_NITRO_BAZOOKA] || destroy == 0 || i_tempwumpa < 0 || i_tempwumpa >= NW_MODS_SHOTS) {
+        return -1; /* not the bazooka, or the mods are off: retail's fruit as it is */
+    }
+    return i_tempwumpa;
+}
+
+void nw_mods_shot_fired(int slot)
+{
+    if (slot >= 0 && slot < NW_MODS_SHOTS) {
+        nw_mods.shot[slot] = true;
+    }
+}
+
+/* UpdateWumpa, after retail: a shot that is no longer in the air has landed, or run out on the way. */
+void nw_mods_shots_land(void)
+{
+    for (int i = 0; i < NW_MODS_SHOTS; i++) {
+        if (!nw_mods.shot[i]) {
+            continue;
+        }
+        struct wumpa_s *w = &Wumpa[NW_MODS_SHOT_FIRST + i];
+        if (w->active == 0) {
+            nw_mods.shot[i] = false;
+            if (nw_mods_on[NW_MOD_NITRO_BAZOOKA]) {
+                nw_mods_nitro_blast(&w->pos);
+            }
+        }
+    }
+}
+
+/* DrawWumpa, before retail: the fruit is not drawn for a nitro shot, and the crate takes its place. */
+void nw_mods_shots_hide(void)
+{
+    for (int i = 0; i < NW_MODS_SHOTS; i++) {
+        if (!nw_mods.shot[i]) {
+            continue;
+        }
+        struct wumpa_s *w = &Wumpa[NW_MODS_SHOT_FIRST + i];
+        nw_mods.shot_active[i] = w->active;
+        w->active = 0;
+    }
+}
+
+static void nw_mods_nitro_draw(struct nuvec_s *at)
+{
+    struct NUHGOBJ_s *body = nw_mods_body(NW_MODS_BODY_NITRO, NW_MODS_NITRO_CHARACTER, NW_MODS_NITRO_BYTES);
+    if (!body) {
+        return;
+    }
+    struct numtx_s m;
+    struct nuvec_s scale = { NW_MODS_NITRO_SCALE, NW_MODS_NITRO_SCALE, NW_MODS_NITRO_SCALE };
+
+    nw_mods.spin = (u16)(nw_mods.spin + NW_MODS_NITRO_SPIN);
+    NuMtxSetScale(&m, &scale);
+    NuMtxRotateY(&m, nw_mods.spin);
+    NuMtxTranslate(&m, at);
+    NuHGobjRndr(body, &m, 1, NULL);
+}
+
+void nw_mods_shots_show(void)
+{
+    for (int i = 0; i < NW_MODS_SHOTS; i++) {
+        if (!nw_mods.shot[i] || !nw_mods.shot_active[i]) {
+            continue;
+        }
+        struct wumpa_s *w = &Wumpa[NW_MODS_SHOT_FIRST + i];
+        w->active = nw_mods.shot_active[i];
+        nw_mods.shot_active[i] = 0;
+        nw_mods_nitro_draw(&w->pos);
+    }
 }
 
 /* --- the frame hooks ------------------------------------------------------------------------- */

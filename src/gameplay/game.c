@@ -11,6 +11,7 @@
 #include "gameplay/hubgem.h"
 #include "gameplay/jeep.h"
 #include "gameplay/menutheme.h"
+#include "gameplay/mods.h"
 #include "gameplay/previews.h"
 #include "gameplay/submarine.h"
 #include "gameplay/timetrial.h"
@@ -108,7 +109,22 @@ void UpdateWumpa(void)
 {
     nw_time_trial_fruit(true);
     UpdateWumpa__retail();
+    nw_mods_shots_land(); /* a nitro bazooka shot that landed blasts here */
     nw_time_trial_fruit(false);
+}
+
+void AddFlyingWumpa(struct nuvec_s *src, struct nuvec_s *dir, struct nuvec_s *dst, s32 destroy)
+{
+    int slot = nw_mods_shot_slot(destroy);
+    AddFlyingWumpa__retail(src, dir, dst, destroy);
+    nw_mods_shot_fired(slot); /* the mods' shot, kept for the frame it lands on */
+}
+
+void DrawWumpa(void)
+{
+    nw_mods_shots_hide();
+    DrawWumpa__retail();
+    nw_mods_shots_show();
 }
 
 /* Native name entry and save menus use retail's navigation and input guards. */

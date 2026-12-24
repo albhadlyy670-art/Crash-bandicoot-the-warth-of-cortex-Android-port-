@@ -16,6 +16,7 @@ typedef enum NwMod {
     NW_MOD_NOCLIP,        /* the pad walks through walls and floors, cross and square fly */
     NW_MOD_PLANE,         /* cross and square take off in retail's glider, in any level */
     NW_MOD_ATLAS,         /* cross and triangle roll him into retail's atlasphere, in any level */
+    NW_MOD_NITRO_BAZOOKA, /* the bazooka's shot flies as green TNT and blasts where it lands */
     NW_MODS_COUNT,
 } NwMod;
 
@@ -35,6 +36,12 @@ void nw_mods_pre(struct creature_s *c);
 void nw_mods_draw(void);
 /* DrawAtlas, instead of retail: true when the mods drew the ball instead. */
 bool nw_mods_draw_atlas(struct creature_s *c);
+/* game.c's wumpa hooks: one bazooka shot, from the frame it is fired to the one it lands on. */
+int nw_mods_shot_slot(int destroy); /* the slot AddFlyingWumpa will fill, or -1 */
+void nw_mods_shot_fired(int slot);
+void nw_mods_shots_land(void);      /* after UpdateWumpa: the nitro wherever a shot stopped */
+void nw_mods_shots_hide(void);      /* before DrawWumpa: the fruit of a nitro shot */
+void nw_mods_shots_show(void);      /* after it: the crate, and the fruit handed back */
 /* ExplodeGlider, instead of retail: true for the mods' plane, which does not blow up. */
 bool nw_mods_plane_safe(struct GLIDERSTRUCT *glider);
 /* MoveGameCamera, instead of retail: the glider's own camera while the plane is up. */
