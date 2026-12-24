@@ -222,9 +222,11 @@ void nw_heap_each_hole(void (*fn)(const void *at, size_t size, const char *why, 
 
 void *NuMemAllocFn(int size, char *file, int line);
 
+/* One per port feature that loads a model or a pic by hand: the mods screen's plane, the hub's
+   crunch and gem, the boss pictures. Room for what comes next. */
 static struct {
     const char *lo, *hi;
-} nw_load_buffers[4];
+} nw_load_buffers[8];
 
 void nw_load_buffer(const void *lo, size_t size)
 {
