@@ -3,6 +3,7 @@
 #include "game/camera.retail.h"
 #include "gameplay/fixes.h"
 #include "gameplay/hubgem.h"
+#include "gameplay/mods.h"
 #include "gameplay/steadycam.h"
 
 void InitRails(void)
@@ -13,6 +14,9 @@ void InitRails(void)
 
 void MoveGameCamera(struct cammtx_s *GameCamera, struct obj_s *obj)
 {
+    if (nw_mods_camera(GameCamera)) {
+        return; /* the plane flies with the glider's camera */
+    }
     if (nw_hubgem_camera(GameCamera)) {
         return;
     }

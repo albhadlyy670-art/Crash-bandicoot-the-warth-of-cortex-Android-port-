@@ -148,7 +148,8 @@ schema = 1
 "game/visi" = { treatment = "compile" }
 "game/vehicle" = { treatment = "compile", wrap = ["BossBar", "ProcessMovementAtlas", "ControlGlider", "DrawGlider",
     "ProcessGliderMovement", "ProcessGliderMovementWB", "GliderFire", "DrawTorpedoTarget", "CollideGliderBullets",
-    "MoveGlider", "ProcessSatellite", "ProcessSpaceStation", "GliderBulletsHitThings"] }
+    "MoveGlider", "ProcessSatellite", "ProcessSpaceStation", "GliderBulletsHitThings", "DrawAtlas",
+    "ExplodeGlider"] }
 "game/vehsupp" = { treatment = "compile" }
 "game/vehterr" = { treatment = "compile" }
 "game/jeep" = { treatment = "compile" }

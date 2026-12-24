@@ -104,14 +104,19 @@ existing file without a key leaves that mod off.
 | Moon Jump | falling is slower, so every jump hangs longer and lands softer |
 | Super Moves | the double jump, super spin and air slam are always available |
 | Infinite Lives | the lives counter stays at 99 |
-| Noclip | the stick walks through walls and floors, cross and square rise and sink, gravity lets go |
+| Noclip | the stick walks through walls and floors at twice walking speed, cross and square rise and sink |
 | Plane | cross + square takes off in the game's own glider, anywhere, and lands again |
+| Atlas Ball | cross + triangle rolls him into the game's atlasphere, anywhere, and back out |
 
-**Plane** flies with the glider's own controls: the stick steers, the pitch eases, L1/R1 barrel
-rolls, and cross + square brings him down where he is. Flying into scenery lands him there instead
-of costing a life. The body is the game's own plane, read out of `chars.dat` the first time you
-take off, so it shows in every level; the camera stays the walking one, and the flying levels keep
-their game and take no take-off.
+**Plane** flies with the glider's own controls and the glider's own chase camera: the stick steers, the
+pitch eases, L1/R1 barrel rolls, and cross + square brings him down where he is. Nothing takes the plane:
+scenery, the ground and the level's own walls are flown straight through, and no hit costs a life — he
+only comes down when you ask. The flying levels keep their game and take no take-off.
+
+**Atlas Ball** is the game's atlasphere: the stick rolls it, ground and ramps are the ball's own physics,
+and cross + triangle drops him back on his feet where he is. Like the plane, nothing in the level can
+take a life off him while he is in it. Both vehicles' bodies come out of `chars.dat` the first time you
+use them, so they show in levels whose model list has neither.
 
 Mods are local to the phone that has them on and nothing about them is sent in co-op: the other player simply sees
 your jumps and your plane, and the lives counter each phone holds at 99 is its own player's.
