@@ -210,14 +210,15 @@ static const char nw_be_aa_fs[] =
     "    float lm = lum(cm);\n"
     "    float ln = lum(tx(q + ivec2(0, -1))), ls = lum(tx(q + ivec2(0, 1)));\n"
     "    float le = lum(tx(q + ivec2(1, 0))), lw = lum(tx(q + ivec2(-1, 0)));\n"
-    "    float hi = max(lm, max(max(ln, ls), max(le, lw))), lo = min(lm, min(min(ln, ls), min(le, lw)));\n"
+    "    float lne = lum(tx(q + ivec2(1, -1))), lnw = lum(tx(q + ivec2(-1, -1)));\n"
+    "    float lse = lum(tx(q + ivec2(1, 1))), lsw = lum(tx(q + ivec2(-1, 1)));\n"
+    "    float hi = max(lm, max(max(max(ln, ls), max(le, lw)), max(max(lne, lnw), max(lse, lsw))));\n"
+    "    float lo = min(lm, min(min(min(ln, ls), min(le, lw)), min(min(lne, lnw), min(lse, lsw))));\n"
     "    float range = hi - lo;\n"
     "    if (range < max(0.0312, hi * 0.0833)) {\n"
     "        o_col = vec4(cm, 1.0);\n"
     "        return;\n"
     "    }\n"
-    "    float lne = lum(tx(q + ivec2(1, -1))), lnw = lum(tx(q + ivec2(-1, -1)));\n"
-    "    float lse = lum(tx(q + ivec2(1, 1))), lsw = lum(tx(q + ivec2(-1, 1)));\n"
     "    float edge_h = abs(ln + ls - 2.0 * lm) * 2.0 + abs(lne + lse - 2.0 * le) + abs(lnw + lsw - 2.0 * lw);\n"
     "    float edge_v = abs(le + lw - 2.0 * lm) * 2.0 + abs(lne + lnw - 2.0 * ln) + abs(lse + lsw - 2.0 * ls);\n"
     "    bool horz = edge_h >= edge_v;\n"
@@ -252,8 +253,11 @@ static const char nw_be_aa_fs[] =
     "    float nearest = min(dist_n, dist_p), span = dist_n + dist_p;\n"
     "    float end_near = dist_n < dist_p ? end_n : end_p;\n"
     "    bool good = (end_near < 0.0) != ((lm - lmm) < 0.0);\n"
-    "    float offset = good ? 0.5 - nearest / span : 0.0;\n"
-    "    float lowpass = (ln + ls + le + lw) * 0.25;\n"
+    "    /* Do not infer an edge crossing when either search direction merely hit its distance limit. */\n"
+    "    float offset = (done_n && done_p && span > 0.0 && good) ? 0.5 - nearest / span : 0.0;\n"
+    "    float cardinal = (ln + ls + le + lw) * 0.25;\n"
+    "    float diagonal = (lne + lnw + lse + lsw) * 0.25;\n"
+    "    float lowpass = cardinal * 0.75 + diagonal * 0.25;\n"
     "    float sub = clamp((abs(lowpass - lm) / range - 0.25) * (1.0 / 0.75), 0.0, 1.0);\n"
     "    sub = sub * sub * (3.0 - 2.0 * sub) * 0.85;\n"
     "    o_col = vec4(mix(cm, tx(q + side), max(offset, sub)), 1.0);\n"
@@ -446,6 +450,14 @@ void nw_backend_shutdown(void)
     glDeleteVertexArrays(1, &nw_be.ptl_vao);
     glDeleteBuffers(1, &nw_be.ptl_vbo);
     glDeleteProgram(nw_be.present_prog);
+#ifdef __ANDROID__
+    glDeleteProgram(nw_be_aa_prog);
+    glDeleteFramebuffers(1, &nw_be_aa_fbo);
+    glDeleteTextures(1, &nw_be_aa_tex);
+    nw_be_aa_prog = nw_be_aa_fbo = nw_be_aa_tex = 0;
+    nw_be_aa_w = nw_be_aa_h = 0;
+    nw_be_aa_failed = false;
+#endif
     glDeleteVertexArrays(1, &nw_be.present_vao);
     glDeleteFramebuffers(NW_BE_SILHOUETTES * NW_BE_SILHOUETTE_SIZES, nw_be.sil_fbo[0]);
     glDeleteTextures(NW_BE_SILHOUETTES * NW_BE_SILHOUETTE_SIZES, nw_be.sil_tex[0]);
