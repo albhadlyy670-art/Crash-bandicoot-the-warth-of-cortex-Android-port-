@@ -262,6 +262,67 @@ static const char nw_be_aa_fs[] =
     "    o_col = vec4(clamp(mix(cm, tx(q + side), blend) + sharpen * (1.0 - 2.0 * blend), 0.0, 1.0), 1.0);\n"
     "}\n";
 
+/* Catmull-Rom enlargement in five filtered lookups: smooth like bilinear, but keeps the detail crisp instead of the
+ * blocky steps of nearest-style stretching. Needs the smoothed picture's texture to be filtered linearly. */
+static const char nw_be_cubic_fs[] =
+    NW_GLSL_HEADER
+    "uniform sampler2D u_surf;\n"
+    "in vec2 v_pos;\n"
+    "out vec4 o_col;\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 size = vec2(textureSize(u_surf, 0));\n"
+    "    vec2 t1 = floor(v_pos - 0.5) + 0.5;\n"
+    "    vec2 f = v_pos - t1;\n"
+    "    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));\n"
+    "    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);\n"
+    "    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));\n"
+    "    vec2 w3 = f * f * (-0.5 + 0.5 * f);\n"
+    "    vec2 w12 = w1 + w2;\n"
+    "    vec2 t0 = (t1 - 1.0) / size, t3 = (t1 + 2.0) / size, t12 = (t1 + w2 / w12) / size;\n"
+    "    vec3 c = texture(u_surf, vec2(t12.x, t0.y)).rgb * (w12.x * w0.y)\n"
+    "           + texture(u_surf, vec2(t0.x, t12.y)).rgb * (w0.x * w12.y)\n"
+    "           + texture(u_surf, vec2(t12.x, t12.y)).rgb * (w12.x * w12.y)\n"
+    "           + texture(u_surf, vec2(t3.x, t12.y)).rgb * (w3.x * w12.y)\n"
+    "           + texture(u_surf, vec2(t12.x, t3.y)).rgb * (w12.x * w3.y);\n"
+    "    float total = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;\n"
+    "    o_col = vec4(clamp(c / total, 0.0, 1.0), 1.0);\n"
+    "}\n";
+static GLuint nw_be_cubic_prog;
+static GLint nw_be_cubic_rect, nw_be_cubic_surf;
+
+static GLuint nw_be_make_program(const char *fs)
+{
+    const char *const src[2] = { nw_be_present_vs, fs };
+    static const GLenum type[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
+    char log[1024] = "";
+    GLint ok = 1;
+    GLuint p = glCreateProgram();
+    for (int i = 0; i < 2 && ok; i++) {
+        GLuint s = glCreateShader(type[i]);
+        glShaderSource(s, 1, &src[i], NULL);
+        glCompileShader(s);
+        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            glGetShaderInfoLog(s, sizeof(log), NULL, log);
+        }
+        glAttachShader(p, s);
+        glDeleteShader(s);
+    }
+    if (ok) {
+        glLinkProgram(p);
+        glGetProgramiv(p, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            glGetProgramInfoLog(p, sizeof(log), NULL, log);
+        }
+    }
+    if (!ok) {
+        SDL_Log("shader disabled: %s", log);
+        return 0;
+    }
+    return p;
+}
+
 static GLuint nw_be_aa_prog, nw_be_aa_fbo, nw_be_aa_tex;
 static GLint nw_be_aa_rect, nw_be_aa_params;
 static int nw_be_aa_w, nw_be_aa_h;
@@ -300,6 +361,11 @@ static bool nw_be_aa_init(void)
     nw_be_aa_params = glGetUniformLocation(p, "u_aa");
     glUseProgram(p);
     glUniform1i(glGetUniformLocation(p, "u_surf"), 2);
+    nw_be_cubic_prog = nw_be_make_program(nw_be_cubic_fs);
+    if (nw_be_cubic_prog) {
+        nw_be_cubic_rect = glGetUniformLocation(nw_be_cubic_prog, "u_rect");
+        nw_be_cubic_surf = glGetUniformLocation(nw_be_cubic_prog, "u_surf");
+    }
     glGenFramebuffers(1, &nw_be_aa_fbo);
     glGenTextures(1, &nw_be_aa_tex);
     return true;
@@ -317,8 +383,8 @@ static bool nw_be_aa_pass(const NwBeSurf *back, int bw, int bh, int n)
         glActiveTexture(GL_TEXTURE0 + 2);
         glBindTexture(GL_TEXTURE_2D, nw_be_aa_tex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); /* the cubic enlargement filters it */
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glBindFramebuffer(GL_FRAMEBUFFER, nw_be_aa_fbo);
@@ -1780,12 +1846,14 @@ static void nw_be_present(NwBeSurf *back, int bw, int bh, int x, int y, int w, i
     }
     float rect[4] = { 0.0f, (float)(((back->th - bh) * n) >> level), (float)((bw * n) >> level),
                       (float)((back->th * n) >> level) };
+    bool cubic = false;
 #ifdef __ANDROID__
     if (nw_be_edge_aa && level == 0 && nw_be_aa_pass(back, bw, bh, n)) {
         glActiveTexture(GL_TEXTURE0 + 2);
         glBindTexture(GL_TEXTURE_2D, nw_be_aa_tex);
         rect[1] = 0.0f;
         rect[3] = (float)(bh * n);
+        cubic = nw_be_edge_aa == 2 && nw_be_cubic_prog;
     }
 #endif
     glActiveTexture(GL_TEXTURE0);
@@ -1793,9 +1861,18 @@ static void nw_be_present(NwBeSurf *back, int bw, int bh, int x, int y, int w, i
     glViewport(x, y, w, h);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
-    glUseProgram(nw_be.present_prog);
-    glUniform4f(nw_be.present_rect, rect[0], rect[1], rect[2], rect[3]);
-    glUniform1i(nw_be.present_level, level);
+#ifdef __ANDROID__
+    if (cubic) {
+        glUseProgram(nw_be_cubic_prog);
+        glUniform4f(nw_be_cubic_rect, rect[0], rect[1], rect[2], rect[3]);
+        glUniform1i(nw_be_cubic_surf, 2);
+    } else
+#endif
+    {
+        glUseProgram(nw_be.present_prog);
+        glUniform4f(nw_be.present_rect, rect[0], rect[1], rect[2], rect[3]);
+        glUniform1i(nw_be.present_level, level);
+    }
     glBindVertexArray(nw_be.present_vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
