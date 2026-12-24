@@ -50,6 +50,7 @@ need your own copy of the game.
 - Autosave next to 100 manual slots, readable saves, import from and export to PCSX2 memory cards
 - Air indicator, boss health, camera stability, longer time trial names, the loading minigame in the hub
 - Wi-Fi LAN multiplayer for phones on the same network: two-screen co-op and synchronized races
+- Mods: moon jump, super moves and infinite lives, switched on in the title menu and kept in `mods.toml`
 
 ## Download
 
@@ -91,6 +92,21 @@ Changes are saved to `settings.toml`.
 
 > [!NOTE]
 > The settings menu is a debug menu. Proper in-game settings screens come with v1.0.
+
+## Mods
+
+The title screen has **MODS** between *New Game* and *Load Game*: open it and switch any mod on or off, `BACK` or
+triangle returns. Each row says `ON` or `OFF` and the choice is kept in `mods.toml`, next to `settings.toml`; an
+existing file without a key leaves that mod off.
+
+| Mod | What it does |
+|---|---|
+| Moon Jump | falling is slower, so every jump hangs longer and lands softer |
+| Super Moves | the double jump, super spin and air slam are always available |
+| Infinite Lives | the lives counter stays at 99 |
+
+Mods are local to the phone that has them on and nothing about them is sent in co-op: the other player simply sees
+your jumps, and the lives counter each phone holds at 99 is its own player's.
 
 ## Wi-Fi LAN multiplayer
 

@@ -9,6 +9,7 @@
 #define NW_PATHS_IMPORT "import"
 #define NW_PATHS_SAVES "saves"
 #define NW_PATHS_SETTINGS "settings.toml"
+#define NW_PATHS_MODS "mods.toml" /* the title menu's MODS screen */
 #define NW_PATHS_PROFILES "profiles"
 #define NW_PATHS_LOG "nuworld.log"
 #define NW_PATHS_LOG_PREVIOUS "nuworld.previous.log"

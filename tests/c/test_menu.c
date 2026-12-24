@@ -3,7 +3,9 @@
 #include <SDL3/SDL.h>
 
 #include "game/gametypes.h"
+#include "gameplay/mods.h"
 #include "nups2/ps2ctl.h"
+#include "port/menu.h"
 #include "port/rev.h"
 
 extern struct game_s Game;
@@ -57,10 +59,11 @@ int main(void)
             TimeTrial = trial;
             for (int menu = 0; menu <= 3; menu += 3) {
                 struct cursor_s cursor = open_menu(menu);
-                CHECK(cursor.y_max == (menu == 0 ? 2 + language : 3 + trial));
+                /* The title menu has the port's MODS row and, on a desktop, the port's quit row. */
+                CHECK(cursor.y_max == (menu == 0 ? 3 + language : 3 + trial));
                 /* Recomputing bounds must not append the row twice. */
                 GetMenuInfo(&cursor);
-                CHECK(cursor.y_max == (menu == 0 ? 2 + language : 3 + trial));
+                CHECK(cursor.y_max == (menu == 0 ? 3 + language : 3 + trial));
                 ProcMenu(&cursor, &pad);
                 CHECK(!quit_event());
                 CHECK(cursor.menu == (menu == 0 ? 34 : 35) && cursor.y == 1);
@@ -149,6 +152,45 @@ int main(void)
     CHECK(cursor.y_max == 4); /* autosave before DONE */
     cursor = open_menu(8);
     CHECK(cursor.y_max == 1);
+
+    /* The port's MODS row (2): confirm opens the screen, a row toggles, BACK and triangle return. */
+    LANGUAGEOPTION = 0;
+    cursor = open_menu(0);
+    cursor.y = 2;
+    cursor.item_frame = 3;
+    pad.paddata_db = 0;
+    ProcMenu(&cursor, &pad); /* a released frame arms the row */
+    pad.paddata_db = 0x40;
+    ProcMenu(&cursor, &pad);
+    CHECK(cursor.menu == NW_MENU_MODS && cursor.y_max == nw_mods_count() && cursor.y == 0);
+    bool was = nw_mods_enabled(0);
+    pad.paddata_db = 0;
+    ProcMenu(&cursor, &pad);
+    pad.paddata_db = 0x40;
+    ProcMenu(&cursor, &pad);
+    CHECK(nw_mods_enabled(0) != was && cursor.menu == NW_MENU_MODS);
+    cursor.y = nw_mods_count();
+    pad.paddata_db = 0;
+    ProcMenu(&cursor, &pad);
+    pad.paddata_db = 0x40;
+    ProcMenu(&cursor, &pad);
+    CHECK(cursor.menu == 0 && cursor.y == 2 && !quit_event());
+    if (nw_mods_enabled(0) != was) {
+        nw_mods_toggle(0);
+    }
+    /* Triangle leaves the screen from any row. */
+    cursor = open_menu(0);
+    cursor.y = 2;
+    cursor.item_frame = 3;
+    pad.paddata_db = 0;
+    ProcMenu(&cursor, &pad);
+    pad.paddata_db = 0x40;
+    ProcMenu(&cursor, &pad);
+    CHECK(cursor.menu == NW_MENU_MODS);
+    cursor.y = 1;
+    pad.paddata_db = 0x10; /* triangle */
+    ProcMenu(&cursor, &pad);
+    CHECK(cursor.menu == 0 && cursor.y == 2 && !quit_event());
     SDL_Quit();
     return failures ? 1 : 0;
 }

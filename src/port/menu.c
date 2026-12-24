@@ -4,6 +4,7 @@
 #include "game/game.retail.h"
 #include "nu_types.h"
 #include "platform/buildid.h"
+#include "platform/log.h"
 #include "platform/update.h"
 #include "port/font3d.h"
 #include "port/menu.h"
@@ -13,6 +14,7 @@
 #include "port/autosave.h"
 #include "port/names.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/mods.h"
 
 extern s32 editor_active, GameMode, pause_dir, LANGUAGEOPTION;
 extern struct game_s Game;
@@ -46,9 +48,10 @@ extern struct gtimer_s GlobalTimer;
 
 #define NW_MENUDY -0.120000005f /* game/game's static MENUDY */
 
-static char *nw_menu_mods[6] = {
-    "MODS (SOON)", "MODS (BIENTOT)", "MODS (BALD)", "MOD (PRESTO)", "MODS (PRONTO)", "MODS (BINNENKORT)",
-};
+static char *nw_menu_mods[6] = { "MODS", "MODS", "MODS", "MOD", "MODS", "MODS" };
+
+/* The port's own row sits between LOAD GAME and LANGUAGE: retail's menu 0 knows the last two only. */
+#define NW_MENU_ROW_MODS 2
 
 static char *nw_menu_update_notice[6][2] = {
     { "NEW VERSION AVAILABLE", "PRESS u TO UPDATE" },
@@ -108,6 +111,52 @@ static void nw_menu_resume_name(struct cursor_s *cursor)
     SDL_memcpy(Game.name, nw_menu_own, sizeof(nw_menu_own));
     nw_nameentry_resume_game(nw_menu_typed, nw_menu_position);
     cursor->y = cursor->y_max - 1;
+}
+
+static bool nw_menu_mods_held; /* confirm is still down from the press that opened or toggled */
+
+/* The title menu's MODS row, and the mods screen it opens. */
+static bool nw_menu_mods_proc(struct cursor_s *cursor, int confirm, int cancel)
+{
+    if (cursor->menu == 0) {
+        bool held = nw_menu_mods_held;
+        nw_menu_mods_held = confirm != 0;
+        if (cursor->y != NW_MENU_ROW_MODS) {
+            return false;
+        }
+        if (GameMode == 1) {
+            return true; /* the attract demo plays this row: never open a screen it cannot leave */
+        }
+        if (confirm && !held && cursor->item_frame > 1) {
+            GameSfx(NW_MENU_SFX, NULL);
+            nw_menu_mods_held = true;
+            NewMenu(cursor, NW_MENU_MODS, 0, -1);
+        }
+        return true; /* retail's menu 0 has no such row: it must never read this y */
+    }
+    if (cursor->menu != NW_MENU_MODS) {
+        nw_menu_mods_held = false;
+        return false;
+    }
+    int back = nw_mods_count();
+    if (cancel || (confirm && cursor->y == back)) {
+        GameSfx(NW_MENU_SFX, NULL);
+        nw_menu_mods_held = false;
+        NewMenu(cursor, 0, NW_MENU_ROW_MODS, -1);
+        return true;
+    }
+    if (confirm) {
+        if (!nw_menu_mods_held && cursor->y < back) {
+            const char *name = nw_mods_name(cursor->y);
+            nw_mods_toggle(cursor->y);
+            nw_log_warn(NW_LOG_APP, "mods: %s %s", name, nw_mods_enabled(cursor->y) ? "on" : "off");
+            GameSfx(NW_MENU_SFX, NULL);
+        }
+        nw_menu_mods_held = true;
+    } else {
+        nw_menu_mods_held = false;
+    }
+    return true;
 }
 
 static bool nw_menu_autosave_proc(struct cursor_s *cursor, int confirm, int cancel)
@@ -222,7 +271,15 @@ static bool nw_menu_has_quit(struct cursor_s *cursor)
 void GetMenuInfo(struct cursor_s *cursor)
 {
     GetMenuInfo__retail(cursor);
-    if (nw_menu_has_quit(cursor)) {
+    if (cursor->menu == 0) {
+        cursor->y_max++; /* the port's MODS row, drawn between LOAD GAME and LANGUAGE */
+        if (nw_menu_has_quit(cursor)) {
+            cursor->y_max++;
+        }
+    } else if (cursor->menu == NW_MENU_MODS) {
+        cursor->x_min = cursor->x_max = cursor->y_min = 0;
+        cursor->y_max = nw_mods_count(); /* one row each, then BACK */
+    } else if (cursor->menu == 3 && nw_menu_has_quit(cursor)) {
         cursor->y_max++;
     } else if (cursor->menu == 4) {
         cursor->y_max++;
@@ -238,8 +295,21 @@ void GetMenuInfo(struct cursor_s *cursor)
     }
 }
 
+/* The row retail's ProcMenu should act on: the port's own title row is not one of retail's. */
+int nw_menu_row(int menu, int row)
+{
+    if (menu != 0) {
+        return row;
+    }
+    if (row == NW_MENU_ROW_MODS) {
+        return -1; /* nw_menu_mods_proc consumes it */
+    }
+    return row > NW_MENU_ROW_MODS ? row - 1 : row;
+}
+
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel)
 {
+    if (nw_menu_mods_proc(cursor, confirm, cancel)) return true;
     if (nw_menu_autosave_proc(cursor, confirm, cancel)) return true;
     if (nw_menu_update_proc(cursor, confirm, cancel)) return true;
     bool title = cursor->menu == NW_MENU_QUIT_TITLE;
@@ -477,7 +547,22 @@ static void nw_menu_draw_quit(struct cursor_s *cursor, f32 *x, f32 *y, s32 *i)
     DrawMenuEntry(cursor, tbuf, x, y, i);
 }
 
-/* Retail's menu 0 with a grey MODS (SOON) line under LOAD GAME, one row more to centre. */
+/* The port's mods: a row each with its state, then BACK. */
+static void nw_menu_mods_draw(struct cursor_s *cursor)
+{
+    f32 x = 0.0f, y = 0.2f;
+    s32 i = 0;
+    nw_menu_confirm_text(nw_menu_mods[Game.language], 0, 0.6f, 0.6f, 20);
+    for (int m = 0; m < nw_mods_count(); m++) {
+        SDL_snprintf(tbuf, sizeof(tbuf), "%s: %s", (char *)nw_mods_name(m),
+                     nw_mods_enabled(m) ? tON[Game.language] : tOFF[Game.language]);
+        dme_sx = SDL_min(1.0f, 22.0f / (f32)SDL_strlen(tbuf));
+        DrawMenuEntry(cursor, tbuf, &x, &y, &i);
+    }
+    DrawMenuEntry(cursor, nw_menu_back[Game.language], &x, &y, &i);
+}
+
+/* Retail's menu 0 with the port's MODS row under LOAD GAME, two rows more to centre. */
 static void nw_menu_title(struct cursor_s *cursor, s32 paused)
 {
     f32 x = 0.0f;
@@ -491,8 +576,7 @@ static void nw_menu_title(struct cursor_s *cursor, s32 paused)
     s32 i = 0;
     DrawMenuEntry(cursor, tNEWGAME[Game.language], &x, &y, &i);
     DrawMenuEntry(cursor, tLOADGAME[Game.language], &x, &y, &i);
-    Text3D(nw_menu_mods[Game.language], x, y, 1.0f, 0.6f, 0.6f, 0.6f, 0, NW_FONT3D_GREY);
-    y += NW_MENUDY;
+    DrawMenuEntry(cursor, nw_menu_mods[Game.language], &x, &y, &i);
     if (LANGUAGEOPTION) {
         SDL_snprintf(tbuf, sizeof(tbuf), "%s: %s", tLANGUAGE[Game.language], LanguageName[Game.language]);
         DrawMenuEntry(cursor, tbuf, &x, &y, &i);
@@ -551,6 +635,8 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
         nw_menu_confirm(cursor, paused);
     } else if (cursor->menu == NW_MENU_UPDATE && (u32)Game.language < 6) {
         nw_menu_update_draw(cursor);
+    } else if (cursor->menu == NW_MENU_MODS && (u32)Game.language < 6) {
+        nw_menu_mods_draw(cursor);
     } else if (cursor->menu == 0 && (u32)Game.language < 6) {
         nw_menu_title(cursor, paused);
     } else if (cursor->menu == 3 && nw_menu_has_quit(cursor) && (u32)Game.language < 6) {
@@ -563,6 +649,7 @@ void DrawMenu(struct cursor_s *cursor, s32 paused)
     }
     /* 0: title, 3 and 4: pause */
     if (cursor->menu == 0 || cursor->menu == NW_MENU_QUIT_TITLE || cursor->menu == NW_MENU_UPDATE ||
+        cursor->menu == NW_MENU_MODS ||
         ((cursor->menu == 3 || cursor->menu == 4 || cursor->menu == NW_MENU_QUIT_PAUSE) && paused >= 25)) {
         if (!id[0]) {
             SDL_snprintf(id, sizeof(id), "NUWORLD V%s", nw_build_name);
