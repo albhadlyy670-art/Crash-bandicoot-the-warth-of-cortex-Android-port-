@@ -95,7 +95,7 @@ static NwRenderOptions nw_last_options;
 
 static void nw_video_quality_apply(void)
 {
-    nw_last_options.scale = 2;
+    nw_last_options.scale = 1;
     nw_last_options.msaa = 0;
     nw_last_options.gems = true;
     nw_be_lite = 0;
