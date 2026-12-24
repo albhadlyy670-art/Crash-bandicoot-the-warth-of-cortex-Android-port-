@@ -40,6 +40,8 @@ void DrawMenuEntry(struct cursor_s *cursor, char *txt, f32 *x, f32 *y, s32 *i);
 #define NW_MENU_QUIT_PAUSE 35
 #define NW_MENU_UPDATE 40
 #define NW_MENU_L2 0x0001u /* ProcMenu's pad bits */
+#define NW_MENU_CROSS 0x0040u
+#define NW_MENU_TRIANGLE 0x0010u
 #define NW_MENU_SFX 0x36   /* retail's confirm sound */
 
 void NewMenu(struct cursor_s *cursor, s32 menu, s32 y, s32 level);
@@ -66,9 +68,14 @@ static char nw_menu_typed[NW_NAMES_GAME + 1], nw_menu_own[9];
 static int nw_menu_position;
 static bool nw_menu_rollback_options, nw_menu_previous_failed;
 static uint32_t nw_menu_pressed;
+static bool nw_menu_confirm_edge, nw_menu_cancel_edge;
 
 void nw_menu_buttons(uint32_t pressed)
 {
+    /* The raw pad, edged here: retail zeroes its own CROSS on the frame a press lands, so a tap
+       shorter than item_frame never reaches a ProcMenu case. */
+    nw_menu_confirm_edge = (pressed & NW_MENU_CROSS) != 0 && (nw_menu_pressed & NW_MENU_CROSS) == 0;
+    nw_menu_cancel_edge = (pressed & NW_MENU_TRIANGLE) != 0 && (nw_menu_pressed & NW_MENU_TRIANGLE) == 0;
     nw_menu_pressed = pressed;
 }
 
@@ -113,48 +120,34 @@ static void nw_menu_resume_name(struct cursor_s *cursor)
     cursor->y = cursor->y_max - 1;
 }
 
-static bool nw_menu_mods_held; /* confirm is still down from the press that opened or toggled */
-
 /* The title menu's MODS row, and the mods screen it opens. */
-static bool nw_menu_mods_proc(struct cursor_s *cursor, int confirm, int cancel)
+static bool nw_menu_mods_proc(struct cursor_s *cursor)
 {
     if (cursor->menu == 0) {
-        bool held = nw_menu_mods_held;
-        nw_menu_mods_held = confirm != 0;
         if (cursor->y != NW_MENU_ROW_MODS) {
             return false;
         }
         if (GameMode == 1) {
             return true; /* the attract demo plays this row: never open a screen it cannot leave */
         }
-        if (confirm && !held && cursor->item_frame > 1) {
+        if (nw_menu_confirm_edge) {
             GameSfx(NW_MENU_SFX, NULL);
-            nw_menu_mods_held = true;
             NewMenu(cursor, NW_MENU_MODS, 0, -1);
         }
         return true; /* retail's menu 0 has no such row: it must never read this y */
     }
     if (cursor->menu != NW_MENU_MODS) {
-        nw_menu_mods_held = false;
         return false;
     }
     int back = nw_mods_count();
-    if (cancel || (confirm && cursor->y == back)) {
+    if (nw_menu_cancel_edge || (nw_menu_confirm_edge && cursor->y == back)) {
         GameSfx(NW_MENU_SFX, NULL);
-        nw_menu_mods_held = false;
         NewMenu(cursor, 0, NW_MENU_ROW_MODS, -1);
-        return true;
-    }
-    if (confirm) {
-        if (!nw_menu_mods_held && cursor->y < back) {
-            const char *name = nw_mods_name(cursor->y);
-            nw_mods_toggle(cursor->y);
-            nw_log_warn(NW_LOG_APP, "mods: %s %s", name, nw_mods_enabled(cursor->y) ? "on" : "off");
-            GameSfx(NW_MENU_SFX, NULL);
-        }
-        nw_menu_mods_held = true;
-    } else {
-        nw_menu_mods_held = false;
+    } else if (nw_menu_confirm_edge && cursor->y < back) {
+        const char *name = nw_mods_name(cursor->y);
+        nw_mods_toggle(cursor->y);
+        nw_log_warn(NW_LOG_APP, "mods: %s %s", name, nw_mods_enabled(cursor->y) ? "on" : "off");
+        GameSfx(NW_MENU_SFX, NULL);
     }
     return true;
 }
@@ -309,7 +302,7 @@ int nw_menu_row(int menu, int row)
 
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel)
 {
-    if (nw_menu_mods_proc(cursor, confirm, cancel)) return true;
+    if (nw_menu_mods_proc(cursor)) return true;
     if (nw_menu_autosave_proc(cursor, confirm, cancel)) return true;
     if (nw_menu_update_proc(cursor, confirm, cancel)) return true;
     bool title = cursor->menu == NW_MENU_QUIT_TITLE;
