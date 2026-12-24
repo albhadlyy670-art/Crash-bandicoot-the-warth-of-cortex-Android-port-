@@ -179,11 +179,11 @@ int main(void)
     if (nw_mods_enabled(0) != was) {
         nw_mods_toggle(0);
     }
-    /* The screen's last rows: NOCLIP, PLANE, ATLAS BALL, and the last one toggles like the first. */
-    CHECK(nw_mods_count() == 6);
+    /* The screen's last rows: NOCLIP, PLANE, ATLAS BALL, NITRO BAZOOKA, and the last one toggles. */
+    CHECK(nw_mods_count() == 7);
     CHECK(strcmp(nw_mods_name(3), "NOCLIP") == 0 && strcmp(nw_mods_name(4), "PLANE") == 0);
-    CHECK(strcmp(nw_mods_name(5), "ATLAS BALL") == 0);
-    bool plane_was = nw_mods_enabled(5);
+    CHECK(strcmp(nw_mods_name(5), "ATLAS BALL") == 0 && strcmp(nw_mods_name(6), "NITRO BAZOOKA") == 0);
+    bool plane_was = nw_mods_enabled(6);
     cursor = open_menu(0);
     cursor.y = 2;
     cursor.item_frame = 3;
@@ -192,14 +192,14 @@ int main(void)
     pad.paddata_db = 0x40;
     ProcMenu(&cursor, &pad);
     CHECK(cursor.menu == NW_MENU_MODS);
-    cursor.y = 5;
+    cursor.y = 6;
     pad.paddata_db = 0;
     ProcMenu(&cursor, &pad);
     pad.paddata_db = 0x40;
     ProcMenu(&cursor, &pad);
-    CHECK(nw_mods_enabled(5) != plane_was && cursor.menu == NW_MENU_MODS);
-    if (nw_mods_enabled(5) != plane_was) {
-        nw_mods_toggle(5);
+    CHECK(nw_mods_enabled(6) != plane_was && cursor.menu == NW_MENU_MODS);
+    if (nw_mods_enabled(6) != plane_was) {
+        nw_mods_toggle(6);
     }
 
     /* Triangle leaves the screen from any row. */

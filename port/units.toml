@@ -141,7 +141,7 @@ schema = 1
 "game/game" = { treatment = "compile", wrap = ["CheckFinish", "DefaultTimeTrialNames", "DrawMenu", "DrawMenuEntry",
     "DrawMenuEntry2", "DrawNameInputTable", "DrawTransporters", "GetMenuInfo", "HitWumpa", "HubDrawItems",
     "InitObjectTable", "NewGame", "NewLevelTime", "ProcMenu", "SeekRot", "StartTimeTrial",
-    "UpdateWumpa"], expose = ["dme_sx"] }
+    "UpdateWumpa", "AddFlyingWumpa", "DrawWumpa"], expose = ["dme_sx"] }
 "game/crate" = { treatment = "compile", override = ["AddQuad3DrotXYZ"] }
 "game/game_obj" = { treatment = "compile", wrap = ["MoveLoopXZ", "PlayerCreatureCollisions", "ObjectRotation",
     "UpdateProjectiles", "AddProjectile", "WumpaCollisions", "PickupItem", "CrateCollisions"] }
