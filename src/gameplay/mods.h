@@ -4,12 +4,15 @@
 #include <stdbool.h>
 
 struct creature_s;
+struct nupad_s;
 
 /* The port's own gameplay mods, switched on and off in the title menu's MODS screen. */
 typedef enum NwMod {
     NW_MOD_MOON_JUMP,     /* falling under half speed: longer jumps, soft landings */
     NW_MOD_SUPER_MOVES,   /* retail's ExtraMoves: double jump, super spin, air slam */
     NW_MOD_INFINITE_LIVES,
+    NW_MOD_NOCLIP,        /* the pad walks through walls and floors, cross and square fly */
+    NW_MOD_PLANE,         /* cross and square take off in retail's glider, in any level */
     NW_MODS_COUNT,
 } NwMod;
 
@@ -22,7 +25,11 @@ const char *nw_mods_name(int mod); /* upper case ASCII: Text3D draws the menu wi
 bool nw_mods_enabled(int mod);
 void nw_mods_toggle(int mod);
 
-/* Game thread, after the local player's MovePlayer: the mods that act every frame. */
-void nw_mods_move(struct creature_s *c);
+/* Game thread, around the local player's MovePlayer: what the frame started from, and what the
+   mods make of where retail moved him. */
+void nw_mods_pre(struct creature_s *c);
+/* DrawCreatures, after retail: the plane's body where the level did not load one. */
+void nw_mods_draw_plane(void);
+void nw_mods_move(struct creature_s *c, struct nupad_s *pad);
 
 #endif

@@ -26,10 +26,11 @@ void MovePlayer(struct creature_s *c, struct nupad_s *pad)
     pad = nw_crunch_pad(c, pad);
     pad = nw_mech_pad(c, pad, &aim);
     nw_jetpack_before(c, pad);
+    nw_mods_pre(c); /* the title menu's MODS: where the frame started */
     MovePlayer__retail(c, pad);
     nw_jetpack_after(c);
     nw_crunch_push(c);
-    nw_mods_move(c); /* the title menu's MODS: slow falls, the lives counter */
+    nw_mods_move(c, pad);
 }
 
 void PlayerStartPos(struct creature_s *c, struct nuvec_s *pos)
@@ -64,6 +65,7 @@ void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
     nw_slide_spin_unlean();
     if (c == &Character[0] && count == 1 && render && shadow) {
         nw_air_indicator_draw(c);
+        nw_mods_draw_plane();
         nw_crunch_draw();
         nw_hitboxes_draw();
         nw_coop_draw_other(); /* the other player's Crash, where the engine skips it */
