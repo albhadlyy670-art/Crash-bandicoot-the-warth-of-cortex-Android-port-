@@ -13,6 +13,7 @@
 #include "gameplay/hitboxes.h"
 #include "gameplay/jetpack.h"
 #include "gameplay/mech.h"
+#include "gameplay/mods.h"
 #include "gameplay/slidespin.h"
 #include "gameplay/submarine.h"
 #include "nups2/ps2ctl.h"
@@ -28,6 +29,7 @@ void MovePlayer(struct creature_s *c, struct nupad_s *pad)
     MovePlayer__retail(c, pad);
     nw_jetpack_after(c);
     nw_crunch_push(c);
+    nw_mods_move(c); /* the title menu's MODS: slow falls, the lives counter */
 }
 
 void PlayerStartPos(struct creature_s *c, struct nuvec_s *pos)

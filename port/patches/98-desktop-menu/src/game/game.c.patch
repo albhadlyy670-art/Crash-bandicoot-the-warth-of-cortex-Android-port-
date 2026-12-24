@@ -1,21 +1,28 @@
 --- a/src/game/game.c
 +++ b/src/game/game.c
-@@ -1036,6 +1036,10 @@ inline void InputNewLetter(struct cursor_s *cursor, char *name, s32 *i, s32 coun
+@@ -1036,6 +1036,11 @@ inline void InputNewLetter(struct cursor_s *cursor, char *name, s32 *i, s32 coun
      }
  }
  
 +#ifdef NW_HOST
 +extern _Bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel);
++extern int nw_menu_row(int menu, int row);
 +#endif
 +
  void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad) {
      s32 old;
      s32 bits;
-@@ -1219,6 +1223,13 @@ void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad) {
+@@ -1219,6 +1224,19 @@ void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad) {
  
      x = cursor->x;
      y = cursor->y;
 +#ifdef NW_HOST
++    {
++        int row = nw_menu_row(cursor->menu, cursor->y);
++        if (row >= 0) {
++            y = row;
++        }
++    }
 +    if (nw_menu_quit(cursor, CROSS, TRIANGLE)) {
 +        if (CROSS != 0) {
 +            sfx = 0x36;

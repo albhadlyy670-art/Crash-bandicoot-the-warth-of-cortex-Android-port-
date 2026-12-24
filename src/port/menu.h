@@ -10,9 +10,12 @@ struct cursor_s;
 #define NW_MENU_AUTOSAVE_ROLLBACK 37
 #define NW_MENU_AUTOSAVE_OPTIONS 38
 #define NW_MENU_SAVE_PREVIOUS 39
+#define NW_MENU_MODS 41
 
 /* Before retail's ProcMenu: the buttons pressed this frame, 0 while retail ignores the pad. */
 void nw_menu_buttons(uint32_t pressed);
+/* The row retail's ProcMenu should act on; -1 for the port's own title rows, which it must not read. */
+int nw_menu_row(int menu, int row);
 /* After retail's navigation and input guards; consumes native actions and dialogs. */
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel);
 void nw_menu_autosave_loaded(struct cursor_s *cursor);

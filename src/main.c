@@ -11,6 +11,7 @@
 #include "frontend/multiplayer.h"
 #include "frontend/ui.h"
 #include "frontend/wizard.h"
+#include "gameplay/mods.h"
 #include "gfx/gl.h"
 #include "platform/buildid.h"
 #include "platform/crash.h"
@@ -844,6 +845,12 @@ static void nw_boot_settings(const char *data_dir, NwSettings *s, bool save)
     char *root = nw_data_root(data_dir);
     if (root && !(save ? nw_settings_save(s, root) : nw_settings_load(s, root))) {
         nw_log_warn(NW_LOG_APP, "%s%s: %s", root, NW_PATHS_SETTINGS, SDL_GetError());
+    }
+    /* mods.toml rides along: read at boot, written beside every settings save. */
+    if (save) {
+        nw_mods_save();
+    } else {
+        nw_mods_load(root);
     }
     SDL_free(root);
 }
