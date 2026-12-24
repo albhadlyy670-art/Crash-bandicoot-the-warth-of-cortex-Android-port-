@@ -183,6 +183,14 @@ int main(void)
     CHECK(nw_mods_count() == 5);
     CHECK(strcmp(nw_mods_name(3), "NOCLIP") == 0 && strcmp(nw_mods_name(4), "PLANE") == 0);
     bool plane_was = nw_mods_enabled(4);
+    cursor = open_menu(0);
+    cursor.y = 2;
+    cursor.item_frame = 3;
+    pad.paddata_db = 0;
+    ProcMenu(&cursor, &pad);
+    pad.paddata_db = 0x40;
+    ProcMenu(&cursor, &pad);
+    CHECK(cursor.menu == NW_MENU_MODS);
     cursor.y = 4;
     pad.paddata_db = 0;
     ProcMenu(&cursor, &pad);
