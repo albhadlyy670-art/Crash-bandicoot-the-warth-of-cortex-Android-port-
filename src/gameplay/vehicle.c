@@ -4,6 +4,7 @@
 #include "gameplay/bosshealth.h"
 #include "gameplay/firefly.h"
 #include "gameplay/fixes.h"
+#include "gameplay/mods.h"
 #include "gameplay/plane.h"
 #include "gameplay/spacefighter.h"
 
@@ -18,6 +19,22 @@ void ProcessMovementAtlas(struct NEWBUGGY *Atlas, f32 DeltaTime)
 {
     ProcessMovementAtlas__retail(Atlas, DeltaTime);
     nw_atlas_move(Atlas, DeltaTime);
+}
+
+void ExplodeGlider(struct GLIDERSTRUCT *glider)
+{
+    if (nw_mods_plane_safe(glider)) {
+        return; /* the mods' plane flies through what would have blown it up */
+    }
+    ExplodeGlider__retail(glider);
+}
+
+void DrawAtlas(struct creature_s *c)
+{
+    if (nw_mods_draw_atlas(c)) {
+        return; /* the mods' own ball, where the level has no model for it */
+    }
+    DrawAtlas__retail(c);
 }
 
 void DrawGlider(struct creature_s *c)
