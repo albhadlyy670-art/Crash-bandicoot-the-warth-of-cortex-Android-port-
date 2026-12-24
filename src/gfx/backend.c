@@ -191,12 +191,12 @@ static bool nw_be_present_init(void)
 }
 
 #ifdef __ANDROID__
-/* Edge smoothing at the game's own small size, in the spirit of FXAA: where a pixel sits on a strong edge, blend it
- * with its neighbour across the edge. About 290,000 pixels, so it costs very little next to real multisampling. */
+/* FAXX: directional edge smoothing plus a strong global 3x3 smoothing blend at the game's own render size. */
 static const char nw_be_aa_fs[] =
     NW_GLSL_HEADER
     "uniform sampler2D u_surf;\n"
     "uniform vec4 u_rect;\n"
+    "const float FAXX_GLOBAL_SMOOTH = 0.90;\n"
     "out vec4 o_col;\n"
     "vec3 tx(ivec2 p)\n"
     "{\n"
@@ -207,16 +207,22 @@ static const char nw_be_aa_fs[] =
     "{\n"
     "    ivec2 q = ivec2(u_rect.xy) + ivec2(gl_FragCoord.xy);\n"
     "    vec3 cm = tx(q);\n"
+    "    vec3 cn = tx(q + ivec2(0, -1)), cs = tx(q + ivec2(0, 1));\n"
+    "    vec3 ce = tx(q + ivec2(1, 0)), cw = tx(q + ivec2(-1, 0));\n"
+    "    vec3 cne = tx(q + ivec2(1, -1)), cnw = tx(q + ivec2(-1, -1));\n"
+    "    vec3 cse = tx(q + ivec2(1, 1)), csw = tx(q + ivec2(-1, 1));\n"
+    "    /* 3x3 Gaussian-like filter: applied to every pixel, not only detected edges. */\n"
+    "    vec3 global_blur = (cm * 4.0 + (cn + cs + ce + cw) * 2.0 + cne + cnw + cse + csw) * (1.0 / 16.0);\n"
     "    float lm = lum(cm);\n"
-    "    float ln = lum(tx(q + ivec2(0, -1))), ls = lum(tx(q + ivec2(0, 1)));\n"
-    "    float le = lum(tx(q + ivec2(1, 0))), lw = lum(tx(q + ivec2(-1, 0)));\n"
-    "    float lne = lum(tx(q + ivec2(1, -1))), lnw = lum(tx(q + ivec2(-1, -1)));\n"
-    "    float lse = lum(tx(q + ivec2(1, 1))), lsw = lum(tx(q + ivec2(-1, 1)));\n"
+    "    float ln = lum(cn), ls = lum(cs);\n"
+    "    float le = lum(ce), lw = lum(cw);\n"
+    "    float lne = lum(cne), lnw = lum(cnw);\n"
+    "    float lse = lum(cse), lsw = lum(csw);\n"
     "    float hi = max(lm, max(max(max(ln, ls), max(le, lw)), max(max(lne, lnw), max(lse, lsw))));\n"
     "    float lo = min(lm, min(min(min(ln, ls), min(le, lw)), min(min(lne, lnw), min(lse, lsw))));\n"
     "    float range = hi - lo;\n"
     "    if (range < max(0.0312, hi * 0.0833)) {\n"
-    "        o_col = vec4(cm, 1.0);\n"
+    "        o_col = vec4(mix(cm, global_blur, FAXX_GLOBAL_SMOOTH), 1.0);\n"
     "        return;\n"
     "    }\n"
     "    float edge_h = abs(ln + ls - 2.0 * lm) * 2.0 + abs(lne + lse - 2.0 * le) + abs(lnw + lsw - 2.0 * lw);\n"
@@ -260,7 +266,8 @@ static const char nw_be_aa_fs[] =
     "    float lowpass = cardinal * 0.75 + diagonal * 0.25;\n"
     "    float sub = clamp((abs(lowpass - lm) / range - 0.25) * (1.0 / 0.75), 0.0, 1.0);\n"
     "    sub = sub * sub * (3.0 - 2.0 * sub) * 0.85;\n"
-    "    o_col = vec4(mix(cm, tx(q + side), max(offset, sub)), 1.0);\n"
+    "    vec3 edge_result = mix(cm, tx(q + side), max(offset, sub));\n"
+    "    o_col = vec4(mix(edge_result, global_blur, FAXX_GLOBAL_SMOOTH), 1.0);\n"
     "}\n";
 
 static GLuint nw_be_aa_prog, nw_be_aa_fbo, nw_be_aa_tex;
