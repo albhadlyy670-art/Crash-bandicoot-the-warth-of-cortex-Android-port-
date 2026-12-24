@@ -537,8 +537,8 @@ static void nw_perf_overlay(void)
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav |
                      ImGuiWindowFlags_NoSavedSettings);
-    ImGui::Text("picture: %d dot%s   edge smoothing %s   gem reflections %s", mode + 1, mode ? "s" : "",
-                nw_be_edge_aa ? "on" : "off", mode == 1 ? "on" : "off");
+    ImGui::Text("picture: %d dot%s   edge smoothing %s   gem reflections on", mode + 1, mode ? "s" : "",
+                nw_be_edge_aa == 2 ? "sharp" : nw_be_edge_aa == 1 ? "normal" : "off");
     ImGui::Text("shown %.0f fps   game %.0f fps   frame %.1f ms", shown, game, shown > 0.0 ? 1000.0 / shown : 0.0);
     ImGui::Text("drawing %.1f ms   waiting for the screen %.1f ms", draw, swap);
     ImGui::Text("draws %u   GL calls %u (skipped %u)   uniforms %u (skipped %u)", nw_perf_n[0], nw_perf_n[1],
