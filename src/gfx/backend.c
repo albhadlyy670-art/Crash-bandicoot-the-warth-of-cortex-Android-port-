@@ -117,6 +117,7 @@ static void nw_be_screenshot(void *user)
 
 
 int nw_be_lite; /* Android quality mode 2: no shadow volumes */
+int nw_be_edge_aa; /* Android: smooth stair-stepped edges before the picture is stretched to the screen */
 
 static const char nw_be_present_vs[] =
     NW_GLSL_HEADER
@@ -188,6 +189,129 @@ static bool nw_be_present_init(void)
     glGenVertexArrays(1, &nw_be.present_vao);
     return true;
 }
+
+#ifdef __ANDROID__
+/* Edge smoothing at the game's own small size, in the spirit of FXAA: where a pixel sits on a strong edge, blend it
+ * with its neighbour across the edge. About 290,000 pixels, so it costs very little next to real multisampling. */
+static const char nw_be_aa_fs[] =
+    NW_GLSL_HEADER
+    "uniform sampler2D u_surf;\n"
+    "uniform vec4 u_rect;\n"
+    "out vec4 o_col;\n"
+    "vec3 tx(ivec2 p)\n"
+    "{\n"
+    "    return texelFetch(u_surf, clamp(p, ivec2(u_rect.xy), ivec2(u_rect.zw) - 1), 0).rgb;\n"
+    "}\n"
+    "float lum(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n"
+    "void main()\n"
+    "{\n"
+    "    ivec2 q = ivec2(u_rect.xy) + ivec2(gl_FragCoord.xy);\n"
+    "    vec3 c = tx(q), n = tx(q + ivec2(0, -1)), s = tx(q + ivec2(0, 1)), e = tx(q + ivec2(1, 0)), w = tx(q + ivec2(-1, 0));\n"
+    "    float lc = lum(c), ln = lum(n), ls = lum(s), le = lum(e), lw = lum(w);\n"
+    "    float hi = max(lc, max(max(ln, ls), max(le, lw))), lo = min(lc, min(min(ln, ls), min(le, lw)));\n"
+    "    float range = hi - lo;\n"
+    "    if (range < max(0.0312, hi * 0.125)) {\n"
+    "        o_col = vec4(c, 1.0);\n"
+    "        return;\n"
+    "    }\n"
+    "    float lne = lum(tx(q + ivec2(1, -1))), lnw = lum(tx(q + ivec2(-1, -1)));\n"
+    "    float lse = lum(tx(q + ivec2(1, 1))), lsw = lum(tx(q + ivec2(-1, 1)));\n"
+    "    float edge_h = abs(ln + ls - 2.0 * lc) * 2.0 + abs(lne + lse - 2.0 * le) + abs(lnw + lsw - 2.0 * lw);\n"
+    "    float edge_v = abs(le + lw - 2.0 * lc) * 2.0 + abs(lne + lnw - 2.0 * ln) + abs(lse + lsw - 2.0 * ls);\n"
+    "    vec3 side;\n"
+    "    if (edge_h >= edge_v) {\n"
+    "        side = abs(ln - lc) >= abs(ls - lc) ? n : s;\n"
+    "    } else {\n"
+    "        side = abs(lw - lc) >= abs(le - lc) ? w : e;\n"
+    "    }\n"
+    "    float strength = clamp(range * 2.0, 0.0, 1.0);\n"
+    "    vec3 res = mix(c, side, 0.5 * strength);\n"
+    "    float lowpass = clamp(abs((ln + ls + le + lw) * 0.25 - lc) / range, 0.0, 1.0);\n"
+    "    res = mix(res, (n + s + e + w) * 0.25, 0.5 * lowpass * lowpass);\n"
+    "    o_col = vec4(res, 1.0);\n"
+    "}\n";
+
+static GLuint nw_be_aa_prog, nw_be_aa_fbo, nw_be_aa_tex;
+static GLint nw_be_aa_rect;
+static int nw_be_aa_w, nw_be_aa_h;
+static bool nw_be_aa_failed;
+
+static bool nw_be_aa_init(void)
+{
+    static const char *const src[2] = { nw_be_present_vs, nw_be_aa_fs };
+    static const GLenum type[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
+    char log[1024] = "";
+    GLint ok = 1;
+    GLuint p = nw_be_aa_prog = glCreateProgram();
+    for (int i = 0; i < 2 && ok; i++) {
+        GLuint s = glCreateShader(type[i]);
+        glShaderSource(s, 1, &src[i], NULL);
+        glCompileShader(s);
+        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            glGetShaderInfoLog(s, sizeof(log), NULL, log);
+        }
+        glAttachShader(p, s);
+        glDeleteShader(s);
+    }
+    if (ok) {
+        glLinkProgram(p);
+        glGetProgramiv(p, GL_LINK_STATUS, &ok);
+        if (!ok) {
+            glGetProgramInfoLog(p, sizeof(log), NULL, log);
+        }
+    }
+    if (!ok) {
+        SDL_Log("edge smoothing disabled: %s", log);
+        return false;
+    }
+    nw_be_aa_rect = glGetUniformLocation(p, "u_rect");
+    glUseProgram(p);
+    glUniform1i(glGetUniformLocation(p, "u_surf"), 2);
+    glGenFramebuffers(1, &nw_be_aa_fbo);
+    glGenTextures(1, &nw_be_aa_tex);
+    return true;
+}
+
+/* Draws the visible back buffer, smoothed, into nw_be_aa_tex (bw * n by bh * n). false: use the plain picture. */
+static bool nw_be_aa_pass(const NwBeSurf *back, int bw, int bh, int n)
+{
+    if (nw_be_aa_failed || (!nw_be_aa_prog && !nw_be_aa_init())) {
+        nw_be_aa_failed = true;
+        return false;
+    }
+    int w = bw * n, h = bh * n;
+    if (nw_be_aa_w != w || nw_be_aa_h != h) {
+        glActiveTexture(GL_TEXTURE0 + 2);
+        glBindTexture(GL_TEXTURE_2D, nw_be_aa_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, nw_be_aa_fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, nw_be_aa_tex, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            nw_be_aa_failed = true;
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            return false;
+        }
+        nw_be_aa_w = w;
+        nw_be_aa_h = h;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, nw_be_aa_fbo);
+    glViewport(0, 0, w, h);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glActiveTexture(GL_TEXTURE0 + 2);
+    glBindTexture(GL_TEXTURE_2D, back->tex);
+    glUseProgram(nw_be_aa_prog);
+    glUniform4f(nw_be_aa_rect, 0.0f, (float)((back->th - bh) * n), (float)w, (float)(back->th * n));
+    glBindVertexArray(nw_be.present_vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    return true;
+}
+#endif
 
 bool nw_backend_init(void)
 {
@@ -1617,14 +1741,23 @@ static void nw_be_present(NwBeSurf *back, int bw, int bh, int x, int y, int w, i
     if (level) {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
+    float rect[4] = { 0.0f, (float)(((back->th - bh) * n) >> level), (float)((bw * n) >> level),
+                      (float)((back->th * n) >> level) };
+#ifdef __ANDROID__
+    if (nw_be_edge_aa && level == 0 && nw_be_aa_pass(back, bw, bh, n)) {
+        glActiveTexture(GL_TEXTURE0 + 2);
+        glBindTexture(GL_TEXTURE_2D, nw_be_aa_tex);
+        rect[1] = 0.0f;
+        rect[3] = (float)(bh * n);
+    }
+#endif
     glActiveTexture(GL_TEXTURE0);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(x, y, w, h);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glUseProgram(nw_be.present_prog);
-    glUniform4f(nw_be.present_rect, 0.0f, (float)(((back->th - bh) * n) >> level), (float)((bw * n) >> level),
-                (float)((back->th * n) >> level));
+    glUniform4f(nw_be.present_rect, rect[0], rect[1], rect[2], rect[3]);
     glUniform1i(nw_be.present_level, level);
     glBindVertexArray(nw_be.present_vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
