@@ -117,7 +117,7 @@ static void nw_be_screenshot(void *user)
 
 
 int nw_be_lite; /* Android quality mode 2: no shadow volumes */
-int nw_be_edge_aa; /* Android: smooth stair-stepped edges before the picture is stretched to the screen */
+int nw_be_edge_aa; /* Android: 0 off, 1 smooth stair-stepped edges, 2 the same but sharper; before the picture is stretched */
 
 static const char nw_be_present_vs[] =
     NW_GLSL_HEADER
@@ -197,6 +197,7 @@ static const char nw_be_aa_fs[] =
     NW_GLSL_HEADER
     "uniform sampler2D u_surf;\n"
     "uniform vec4 u_rect;\n"
+    "uniform vec4 u_aa; /* edge threshold, minimum, subpixel smoothing, sharpening */\n"
     "out vec4 o_col;\n"
     "vec3 tx(ivec2 p)\n"
     "{\n"
@@ -208,12 +209,13 @@ static const char nw_be_aa_fs[] =
     "    ivec2 q = ivec2(u_rect.xy) + ivec2(gl_FragCoord.xy);\n"
     "    vec3 cm = tx(q);\n"
     "    float lm = lum(cm);\n"
-    "    float ln = lum(tx(q + ivec2(0, -1))), ls = lum(tx(q + ivec2(0, 1)));\n"
-    "    float le = lum(tx(q + ivec2(1, 0))), lw = lum(tx(q + ivec2(-1, 0)));\n"
+    "    vec3 cn = tx(q + ivec2(0, -1)), cs = tx(q + ivec2(0, 1)), ce = tx(q + ivec2(1, 0)), cw = tx(q + ivec2(-1, 0));\n"
+    "    float ln = lum(cn), ls = lum(cs), le = lum(ce), lw = lum(cw);\n"
+    "    vec3 sharpen = u_aa.w * (cm - (cn + cs + ce + cw) * 0.25);\n"
     "    float hi = max(lm, max(max(ln, ls), max(le, lw))), lo = min(lm, min(min(ln, ls), min(le, lw)));\n"
     "    float range = hi - lo;\n"
-    "    if (range < max(0.0312, hi * 0.0833)) {\n"
-    "        o_col = vec4(cm, 1.0);\n"
+    "    if (range < max(u_aa.y, hi * u_aa.x)) {\n"
+    "        o_col = vec4(clamp(cm + sharpen, 0.0, 1.0), 1.0);\n"
     "        return;\n"
     "    }\n"
     "    float lne = lum(tx(q + ivec2(1, -1))), lnw = lum(tx(q + ivec2(-1, -1)));\n"
@@ -255,12 +257,13 @@ static const char nw_be_aa_fs[] =
     "    float offset = good ? 0.5 - nearest / span : 0.0;\n"
     "    float lowpass = (ln + ls + le + lw) * 0.25;\n"
     "    float sub = clamp((abs(lowpass - lm) / range - 0.25) * (1.0 / 0.75), 0.0, 1.0);\n"
-    "    sub = sub * sub * (3.0 - 2.0 * sub) * 0.85;\n"
-    "    o_col = vec4(mix(cm, tx(q + side), max(offset, sub)), 1.0);\n"
+    "    sub = sub * sub * (3.0 - 2.0 * sub) * u_aa.z;\n"
+    "    float blend = max(offset, sub);\n"
+    "    o_col = vec4(clamp(mix(cm, tx(q + side), blend) + sharpen * (1.0 - 2.0 * blend), 0.0, 1.0), 1.0);\n"
     "}\n";
 
 static GLuint nw_be_aa_prog, nw_be_aa_fbo, nw_be_aa_tex;
-static GLint nw_be_aa_rect;
+static GLint nw_be_aa_rect, nw_be_aa_params;
 static int nw_be_aa_w, nw_be_aa_h;
 static bool nw_be_aa_failed;
 
@@ -294,6 +297,7 @@ static bool nw_be_aa_init(void)
         return false;
     }
     nw_be_aa_rect = glGetUniformLocation(p, "u_rect");
+    nw_be_aa_params = glGetUniformLocation(p, "u_aa");
     glUseProgram(p);
     glUniform1i(glGetUniformLocation(p, "u_surf"), 2);
     glGenFramebuffers(1, &nw_be_aa_fbo);
@@ -335,6 +339,11 @@ static bool nw_be_aa_pass(const NwBeSurf *back, int bw, int bh, int n)
     glBindTexture(GL_TEXTURE_2D, back->tex);
     glUseProgram(nw_be_aa_prog);
     glUniform4f(nw_be_aa_rect, 0.0f, (float)((back->th - bh) * n), (float)w, (float)(back->th * n));
+    if (nw_be_edge_aa == 2) { /* sharp: only strong edges, no smoothing of texture detail, and a little sharpening */
+        glUniform4f(nw_be_aa_params, 0.166f, 0.0625f, 0.0f, 0.35f);
+    } else { /* normal */
+        glUniform4f(nw_be_aa_params, 0.0833f, 0.0312f, 0.85f, 0.0f);
+    }
     glBindVertexArray(nw_be.present_vao);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     return true;
