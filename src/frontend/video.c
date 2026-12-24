@@ -86,18 +86,19 @@ static void nw_video_set(const NwSettings *s)
 }
 
 #ifdef __ANDROID__
-/* The touch Q button cycles (a TEST, to see what each part costs): 0 fast (one dot); 1 with 4x anti-aliasing (two dots);
- * 2 with 4x anti-aliasing and gem reflections (three dots). */
-extern int nw_be_lite;
+/* The touch Q button toggles: 0 the fast mode (one dot), 1 the same with gem reflections (two dots). Both smooth edges
+ * with a cheap pass; real multisampling cost half the frame rate on the Redmi Note 8 Pro, so it is not used. */
+extern int nw_be_lite, nw_be_edge_aa;
 static int nw_quality;
 static NwRenderOptions nw_last_options;
 
 static void nw_video_quality_apply(void)
 {
     nw_last_options.scale = 1;
-    nw_last_options.msaa = nw_quality ? 4 : 0; /* the backend uses fewer if the phone cannot do 4 */
-    nw_last_options.gems = nw_quality == 2;
+    nw_last_options.msaa = 0;
+    nw_last_options.gems = nw_quality == 1;
     nw_be_lite = 0;
+    nw_be_edge_aa = 1;
     nw_backend_set_options(&nw_last_options);
 }
 
@@ -105,7 +106,7 @@ int nw_video_quality_mode(void) { return nw_quality; }
 
 int nw_video_quality_cycle(void)
 {
-    nw_quality = (nw_quality + 1) % 3;
+    nw_quality = (nw_quality + 1) % 2;
     nw_video_quality_apply();
     return nw_quality;
 }
