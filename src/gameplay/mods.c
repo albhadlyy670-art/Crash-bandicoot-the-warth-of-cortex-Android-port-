@@ -12,6 +12,7 @@
 #include "nu3d/nucamera.h"
 #include "game/crate.h"
 #include "numath/numtx.h"
+#include "numath/nuvec.h"
 #include "nups2/ps2ctl.h"
 #include "platform/log.h"
 #include "platform/paths.h"
@@ -42,6 +43,15 @@ void NuQuatToMtx(struct nuquat_s *q, struct numtx_s *m);
 u16 NuAtan2D(float x, float z);
 extern f32 Level_GliderSpeed, Level_GliderRadius, Level_GliderCentreX, Level_GliderCentreZ,
     Level_GliderCeiling, Level_GliderCurrentCeiling, Level_GliderFloor, Level_DeadTime;
+void AddFlyingWumpa(struct nuvec_s *src, struct nuvec_s *dir, struct nuvec_s *dst, s32 destroy);
+
+/* The mods' own coin, self-seeded: retail's frand is never compiled in, and this is all the
+   atlasphere's ballless roll needs. */
+static Uint64 nw_mods_coin_seed = 0x0123456789ABCDEFUL;
+static float nw_mods_coin(void)
+{
+    return SDL_randf_r(&nw_mods_coin_seed);
+}
 
 #define NW_MODS_MOON_FALL 0.45f /* of retail's falling speed, every frame */
 #define NW_MODS_LIVES 99
@@ -227,6 +237,8 @@ static struct {
     bool shot[NW_MODS_SHOTS];         /* a nitro shot in the air, by slot */
     signed char shot_active[NW_MODS_SHOTS]; /* its active while DrawWumpa is hidden from it */
     u16 spin;                         /* the crate's own turn, as it flies */
+    bool ballless;                    /* the atlas ride with no sphere, the form only */
+    float plane_cool;                 /* seconds between the plane's fruit shots */
 } nw_mods;
 
 enum { NW_MODS_RIDE_NONE, NW_MODS_RIDE_PLANE, NW_MODS_RIDE_ATLAS };
@@ -265,6 +277,13 @@ static bool nw_mods_flies(void)
     return Level == 0xD || Level == 0x12 || Level == 0x18 || Level == 0x1A || Level == 0x24 || Level == 0x25;
 }
 
+/* BAMBOOZLED (warp room 1): the mods never lend Crash the atlasphere here; he walks. */
+#define NW_MODS_NO_ATLAS_LEVEL 0xB
+static bool nw_mods_no_atlas(void)
+{
+    return Level == NW_MODS_NO_ATLAS_LEVEL;
+}
+
 static void nw_mods_ride_begin(struct creature_s *c, int ride)
 {
     nw_mods_from.buggy = c->Buggy;
@@ -277,6 +296,7 @@ static void nw_mods_ride_begin(struct creature_s *c, int ride)
     nw_mods_from.obj_scale = c->obj.SCALE;
     nw_mods_from.flags = c->obj.flags;
     nw_mods.ride = ride;
+    nw_mods.plane_cool = 0.0f;
 }
 
 static void nw_mods_ride_end(struct creature_s *c)
@@ -376,6 +396,34 @@ static void nw_mods_plane_draw(void)
     NuHGobjRndr(body, &m, 1, NULL);
 }
 
+/* The plane's fruit shot: the bazooka's own fruit, fired forward along the plane's heading, as the
+   retail tornado and boss planes fire their bullets (the tornado gun's own direction and nose). */
+#define NW_MODS_PLANE_FIRE_CD 0.12f /* seconds between fruit shots */
+
+static void nw_mods_plane_fire(struct creature_s *c, u16 hold)
+{
+    if (!(hold & NW_MODS_CROSS)) {
+        return;
+    }
+    if (nw_mods.plane_cool > 0.0f) {
+        return;
+    }
+    nw_mods.plane_cool = NW_MODS_PLANE_FIRE_CD;
+    struct numtx_s mat;
+    NuMtxSetRotationZ(&mat, (s32)(PlayerGlider.TiltZ * NW_MODS_PLANE_RAD));
+    NuMtxRotateX(&mat, (s32)(PlayerGlider.TiltX * NW_MODS_PLANE_RAD));
+    NuMtxRotateY(&mat, (s32)(PlayerGlider.AngleY * NW_MODS_PLANE_RAD));
+    struct nuvec_s src = { 0.0f, -6.0f, -50.0f }, dir, nose;
+    NuVecMtxRotate(&dir, &src, &mat);
+    NuVecNorm(&dir, &dir);
+    struct nuvec_s fwd = { 0.0f, 0.0f, -1.0f };
+    NuVecMtxRotate(&fwd, &fwd, &mat);
+    nose = PlayerGlider.Position;
+    NuVecAdd(&nose, &nose, &fwd); /* the plane's own nose */
+    AddFlyingWumpa(&nose, &dir, &nose, 1);
+    GameSfx(6, &c->obj.pos);
+}
+
 /* ExplodeGlider, instead of retail: the mods' plane is not retail's, and nothing takes it. */
 bool nw_mods_plane_safe(struct GLIDERSTRUCT *glider)
 {
@@ -389,18 +437,21 @@ bool nw_mods_plane_safe(struct GLIDERSTRUCT *glider)
 static void nw_mods_atlas_enter(struct creature_s *c)
 {
     nw_mods_ride_begin(c, NW_MODS_RIDE_ATLAS);
+    /* Sometimes the atlasphere takes him with no ball at all: only the form. */
+    nw_mods.ballless = nw_mods_coin() < 0.5f;
     ResetAtlas(c);
     c->obj.invincible = NW_MODS_INVINCIBLE;
     c->obj.flags |= 1;
     VEHICLECONTROL = 1;
     nw_mods_body(NW_MODS_BODY_ATLAS, NW_MODS_ATLAS_CHARACTER, NW_MODS_ATLAS_BYTES);
-    nw_log_warn(NW_LOG_APP, "mods: atlasphere at %.1f %.1f %.1f (level %d)", c->obj.pos.x, c->obj.pos.y,
-                c->obj.pos.z, (int)Level);
+    nw_log_warn(NW_LOG_APP, "mods: atlasphere at %.1f %.1f %.1f (level %d)%s", c->obj.pos.x, c->obj.pos.y,
+                c->obj.pos.z, (int)Level, nw_mods.ballless ? ", no ball" : "");
 }
 
 static void nw_mods_atlas_leave(struct creature_s *c)
 {
     nw_mods_ride_end(c);
+    nw_mods.ballless = false;
 }
 
 /* DrawAtlas, instead of retail: its own model where the level has none, since the level's atlas
@@ -409,6 +460,9 @@ bool nw_mods_draw_atlas(struct creature_s *c)
 {
     if (nw_mods.ride != NW_MODS_RIDE_ATLAS || c != player) {
         return false;
+    }
+    if (nw_mods.ballless) {
+        return true; /* no ball, only the form: retail's own body is stray too */
     }
     struct NUHGOBJ_s *body = nw_mods.body[NW_MODS_BODY_ATLAS].obj;
     if (!body) {
@@ -589,6 +643,9 @@ void nw_mods_pre(struct creature_s *c)
 static void nw_mods_plane_frame(struct creature_s *c, bool land_pressed)
 {
     c->obj.invincible = NW_MODS_INVINCIBLE; /* retail counts it down every frame */
+    if (nw_mods.plane_cool > 0.0f) {
+        nw_mods.plane_cool -= 0.02f;
+    }
     /* Scenery, or out of hit points: retail would blow the plane up and start the level again.
        Both are undone and the plane flies on through, so the air is his to fly in. */
     if (PlayerGlider.Dead != 0 || PlayerGlider.TerminalDive != 0 || nw_mods_lost_mode()) {
@@ -633,6 +690,9 @@ void nw_mods_move(struct creature_s *c, struct nupad_s *pad)
 
     if (nw_mods.ride == NW_MODS_RIDE_PLANE) {
         nw_mods_plane_frame(c, square_pressed);
+        if (nw_mods.ride == NW_MODS_RIDE_PLANE) {
+            nw_mods_plane_fire(c, hold);
+        }
         return;
     }
     if (nw_mods.ride == NW_MODS_RIDE_ATLAS) {
@@ -646,7 +706,7 @@ void nw_mods_move(struct creature_s *c, struct nupad_s *pad)
             nw_mods_plane_take_off(c);
             return;
         }
-        if (triangle_pressed && nw_mods_on[NW_MOD_ATLAS] && Level > 0) {
+        if (triangle_pressed && nw_mods_on[NW_MOD_ATLAS] && Level > 0 && !nw_mods_no_atlas()) {
             nw_mods_atlas_enter(c);
             return;
         }

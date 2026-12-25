@@ -14,8 +14,8 @@ typedef enum NwMod {
     NW_MOD_SUPER_MOVES,   /* retail's ExtraMoves: double jump, super spin, air slam */
     NW_MOD_INFINITE_LIVES,
     NW_MOD_NOCLIP,        /* the pad walks through walls and floors, cross and square fly */
-    NW_MOD_PLANE,         /* cross and square take off in retail's glider, in any level */
-    NW_MOD_ATLAS,         /* cross and triangle roll him into retail's atlasphere, in any level */
+    NW_MOD_PLANE,         /* cross and square take off in retail's glider, in any level; cross fires fruit while up */
+    NW_MOD_ATLAS,         /* cross and triangle roll him into retail's atlasphere, in any level but BAMBOOZLED */
     NW_MOD_NITRO_BAZOOKA, /* the bazooka's shot flies as green TNT and blasts where it lands */
     NW_MODS_COUNT,
 } NwMod;
