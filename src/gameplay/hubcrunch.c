@@ -34,7 +34,7 @@ int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, s
 void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, s32 align, s32 colour);
 
 #define NW_CRUNCH_HUB 0x25
-#define NW_CRUNCH_MODEL "chars\\d\\crunch\\crunch.ghg"
+#define NW_CRUNCH_MODEL "chars\\c\\skeleton\\skeleton.ghg"
 #define NW_CRUNCH_IDLE "chars\\d\\crunch\\a\\idle.ani"
 #define NW_CRUNCH_BYTES 0x200000
 #define NW_CRUNCH_ANIM_STEP 0.5f /* idle frames per 50 Hz frame */
