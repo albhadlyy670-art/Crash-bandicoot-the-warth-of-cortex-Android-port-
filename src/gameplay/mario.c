@@ -39,8 +39,10 @@ extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 #define NW_M_LEVEL 7        /* ARCTIC ANTICS */
 #define NW_M_SCALE 150.0f   /* SM64 units per Crash unit: raise for a smaller Mario */
 #define NW_M_MIRROR (-1.0f) /* Crash's Z against SM64's: flip if Mario's model looks mirrored */
-#define NW_M_REACH 8.0f     /* terrain loaded this far round him, Crash units */
-#define NW_M_SURFACES 6000
+#define NW_M_REACH 4.0f     /* terrain loaded this far round him, Crash units */
+#define NW_M_SURFACES 3000
+#define NW_M_RELOAD_TICKS 6 /* surfaces are rebuilt this often, or sooner after a move or a broken crate */
+#define NW_M_MAX_TICKS 2    /* a slow frame must not ask for ever more work in the next one */
 #define NW_M_TICK (1.0f / 30.0f)
 #define NW_M_VERTS (SM64_GEO_MAX_TRIANGLES * 3)
 #define NW_M_ATLAS_W 1024 /* libsm64's 704 wide atlas, padded to a power of two */
@@ -60,7 +62,9 @@ static struct {
     int32_t id; /* -1: no Mario in the world */
     struct nuvec_s origin, last_pos;
     float ground_y, acc, hit_cool;
-    Uint64 last_ns;
+    Uint64 last_ns, log_ns, spent_surf, spent_tick, spent_audio;
+    int frames, ticks, reload;
+    struct nuvec_s loaded_at;
     uint8_t a, b, z; /* held since the last tick */
     struct SM64MarioState state;
     float pos[NW_M_VERTS * 3], nrm[NW_M_VERTS * 3], col[NW_M_VERTS * 3], uv[NW_M_VERTS * 2];
@@ -144,11 +148,6 @@ void nw_mario_pick_rom(void)
     }
 }
 
-static void nw_m_sm64_log(const char *text)
-{
-    nw_log_warn(NW_LOG_APP, "libsm64: %s", text);
-}
-
 static bool nw_m_init(void)
 {
     static uint8_t rgba[SM64_TEXTURE_WIDTH * SM64_TEXTURE_HEIGHT * 4];
@@ -161,7 +160,6 @@ static bool nw_m_init(void)
         nw_log_warn(NW_LOG_APP, "mario: no ROM: turn MODS > MARIO off and on to choose it");
         return false;
     }
-    sm64_register_debug_print_function(nw_m_sm64_log);
     sm64_global_init(m.rom, rgba);
     for (int y = 0; y < SM64_TEXTURE_HEIGHT; y++) {
         for (int x = 0; x < SM64_TEXTURE_WIDTH; x++) {
@@ -266,7 +264,7 @@ static void nw_m_crates(struct nuvec_s at)
         struct cratecube_s *crate = &Crate[group->iCrate];
         for (int j = 0; j < group->nCrates; j++, crate++) {
             s32 type = crate->on ? GetCrateType(crate, 0) : -1;
-            if (type == -1 || type == 0 || fabsf(crate->pos.x - at.x) > 4.0f || fabsf(crate->pos.z - at.z) > 4.0f) {
+            if (type == -1 || type == 0 || fabsf(crate->pos.x - at.x) > 3.0f || fabsf(crate->pos.z - at.z) > 3.0f) {
                 continue;
             }
             static const float side[4][2] = { { -0.25f, -0.25f }, { 0.25f, -0.25f }, { 0.25f, 0.25f }, { -0.25f, 0.25f } };
@@ -322,6 +320,8 @@ static void nw_m_surfaces(struct nuvec_s at)
     nw_m_tri(f0, f1, f2, up);
     nw_m_tri(f0, f2, f3, up);
     sm64_static_surfaces_load(nw_m_surf, (uint32_t)nw_m_nsurf);
+    m.loaded_at = at;
+    m.reload = NW_M_RELOAD_TICKS;
 }
 
 /* --- the player ------------------------------------------------------------------------------- */
@@ -381,8 +381,15 @@ static void nw_m_tick(struct creature_s *c)
         fabsf(m.state.position[2]) > 6000.0f) {
         m.origin = at;
         sm64_set_mario_position(m.id, 0.0f, 0.0f, 0.0f);
+        m.reload = 0;
     }
-    nw_m_surfaces(at);
+    float mx = at.x - m.loaded_at.x, my = at.y - m.loaded_at.y, mz = at.z - m.loaded_at.z;
+    Uint64 t0 = SDL_GetTicksNS();
+    if (--m.reload <= 0 || mx * mx + my * my + mz * mz > 1.0f) {
+        nw_m_surfaces(at);
+    }
+    Uint64 t1 = SDL_GetTicksNS();
+    m.spent_surf += t1 - t0;
 
     /* Retail already turned the stick by the camera: hand SM64 a fixed camera and a world direction. */
     float dx = c->obj.pad_dx, dz = c->obj.pad_dz * NW_M_MIRROR;
@@ -399,6 +406,8 @@ static void nw_m_tick(struct creature_s *c)
     memcpy(m.prev, m.cur, sizeof(m.cur));
     int old_tris = m.tris;
     sm64_mario_tick(m.id, &in, &m.state, &out);
+    m.spent_tick += SDL_GetTicksNS() - t1;
+    m.ticks++;
     m.tris = out.numTrianglesUsed;
     for (int i = 0; i < m.tris * 3; i++) {
         struct nuvec_s w = nw_m_to_world(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]);
@@ -419,7 +428,11 @@ static bool nw_m_hit(const struct creature_s *c, struct nuvec_s at, float bot, f
     hit.SCALE = 1.0f;
     hit.RADIUS = 0.2f;
     hit.attack = attack;
-    return HitCrates(&hit, 1) != 0;
+    if (HitCrates(&hit, 1) == 0) {
+        return false;
+    }
+    m.reload = 0;
+    return true;
 }
 
 static void nw_m_attacks(struct creature_s *c, struct nuvec_s feet)
@@ -486,10 +499,11 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     m.last_ns = now;
     m.acc += dt;
     if (m.hit_cool > 0.0f) m.hit_cool -= dt;
-    while (m.acc >= NW_M_TICK) {
+    for (int n = 0; n < NW_M_MAX_TICKS && m.acc >= NW_M_TICK; n++) {
         m.acc -= NW_M_TICK;
         nw_m_tick(c);
     }
+    m.acc = SDL_min(m.acc, NW_M_TICK); /* time it could not keep up with is dropped */
 
     feet = nw_m_to_world(m.state.position[0], m.state.position[1], m.state.position[2]);
     bool air = (m.state.action & NW_M_ACT_AIR) != 0;
@@ -513,10 +527,23 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     if (m.audio) {
         static int16_t samples[544 * 2 * 4];
         int queued = SDL_max(SDL_GetAudioStreamQueued(m.audio), 0) / 4;
-        uint32_t n = sm64_audio_tick((uint32_t)queued, 1100, samples);
-        if (queued < 2200) {
+        if (queued < 2200) { /* only when the speaker is running low */
+            Uint64 t0 = SDL_GetTicksNS();
+            uint32_t n = sm64_audio_tick((uint32_t)queued, 1100, samples);
             SDL_PutAudioStreamData(m.audio, samples, (int)(n * 2 * 4));
+            m.spent_audio += SDL_GetTicksNS() - t0;
         }
+    }
+
+    /* Every two seconds, where Mario's time goes. */
+    m.frames++;
+    if (now - m.log_ns > 2000000000u) {
+        nw_log_warn(NW_LOG_APP, "mario: per frame: surfaces %.2f ms, tick %.2f ms, sound %.2f ms (%d frames, %d ticks, %d surfaces)",
+                    (double)m.spent_surf / 1e6 / m.frames, (double)m.spent_tick / 1e6 / m.frames,
+                    (double)m.spent_audio / 1e6 / m.frames, m.frames, m.ticks, nw_m_nsurf);
+        m.log_ns = now;
+        m.spent_surf = m.spent_tick = m.spent_audio = 0;
+        m.frames = m.ticks = 0;
     }
 }
 
@@ -528,6 +555,7 @@ static struct numtl_s *nw_m_material(struct nutex_s *tex, bool decal)
     mtl->diffuse.r = mtl->diffuse.g = mtl->diffuse.b = 1.0f;
     mtl->alpha = decal ? 0.999f : 1.0f;
     mtl->attrib.cull = 2;
+    mtl->attrib.lighting = 2; /* unlit: any other program adds the port's light over the vertex colour */
     mtl->attrib.zmode = decal ? 1 : 0; /* the decals are tested, not written */
     mtl->attrib.alpha = decal ? 1 : 0;
     mtl->attrib.filter = 1;
