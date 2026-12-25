@@ -538,9 +538,10 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     /* Every two seconds, where Mario's time goes. */
     m.frames++;
     if (now - m.log_ns > 2000000000u) {
-        nw_log_warn(NW_LOG_APP, "mario: per frame: surfaces %.2f ms, tick %.2f ms, sound %.2f ms (%d frames, %d ticks, %d surfaces)",
-                    (double)m.spent_surf / 1e6 / m.frames, (double)m.spent_tick / 1e6 / m.frames,
-                    (double)m.spent_audio / 1e6 / m.frames, m.frames, m.ticks, nw_m_nsurf);
+        /* Whole microseconds: tools/softdouble.py has no 64-bit counter to double. */
+        nw_log_warn(NW_LOG_APP, "mario: per frame: surfaces %u us, tick %u us, sound %u us (%d frames, %d ticks, %d surfaces)",
+                    (unsigned)(m.spent_surf / 1000u / (Uint64)m.frames), (unsigned)(m.spent_tick / 1000u / (Uint64)m.frames),
+                    (unsigned)(m.spent_audio / 1000u / (Uint64)m.frames), m.frames, m.ticks, nw_m_nsurf);
         m.log_ns = now;
         m.spent_surf = m.spent_tick = m.spent_audio = 0;
         m.frames = m.ticks = 0;
