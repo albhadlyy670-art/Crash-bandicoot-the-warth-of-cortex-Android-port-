@@ -17,6 +17,7 @@ typedef enum NwMod {
     NW_MOD_PLANE,         /* cross and square take off in retail's glider, in any level; cross fires fruit while up */
     NW_MOD_ATLAS,         /* cross and triangle roll him into retail's atlasphere, in any level but BAMBOOZLED */
     NW_MOD_NITRO_BAZOOKA, /* the bazooka's shot flies as green TNT and blasts where it lands */
+    NW_MOD_MARIO,         /* SM64's Mario instead of Crash, ARCTIC ANTICS only (gameplay/mario.c) */
     NW_MODS_COUNT,
 } NwMod;
 

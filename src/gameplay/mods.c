@@ -1,5 +1,6 @@
 /* The port's own gameplay mods: mods.toml beside settings.toml, and the screen in the title menu. */
 #include "gameplay/mods.h"
+#include "gameplay/mario.h"
 
 #include <SDL3/SDL.h>
 
@@ -94,6 +95,7 @@ static const struct {
     { "plane", "PLANE" },
     { "atlas", "ATLASPHERE" },
     { "nitro_bazooka", "NITRO BAZOOKA" },
+    { "mario", "MARIO" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -133,6 +135,7 @@ void nw_mods_load(const char *root)
 {
     SDL_free(nw_mods_root);
     nw_mods_root = root ? SDL_strdup(root) : NULL;
+    nw_mario_set_root(root);
     for (int m = 0; m < NW_MODS_COUNT; m++) {
         nw_mods_on[m] = false;
     }
@@ -171,7 +174,7 @@ bool nw_mods_save(void)
     if (!path) {
         return false;
     }
-    char text[320];
+    char text[384];
     size_t len = (size_t)SDL_snprintf(text, sizeof(text), "# CrashWOC mods: title menu, MODS\n");
     for (int m = 0; m < NW_MODS_COUNT && len < sizeof(text); m++) {
         len += (size_t)SDL_snprintf(text + len, sizeof(text) - len, "%s = %s\n", nw_mods_def[m].key,
@@ -193,6 +196,9 @@ void nw_mods_toggle(int mod)
     nw_mods_on[mod] = !nw_mods_on[mod];
     nw_mods_apply();
     nw_mods_save();
+    if (mod == NW_MOD_MARIO && nw_mods_on[mod]) {
+        nw_mario_pick_rom();
+    }
 }
 
 /* --- the two vehicles the mods lend Crash, and the state retail had before each ------------------- */
