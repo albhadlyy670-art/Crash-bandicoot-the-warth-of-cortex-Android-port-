@@ -1,4 +1,6 @@
 /build/
+# never commit a ROM
+*.z64
 /out/
 __pycache__
 /.vscode/*
