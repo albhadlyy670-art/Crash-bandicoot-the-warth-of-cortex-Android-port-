@@ -180,7 +180,7 @@ int main(void)
         nw_mods_toggle(0);
     }
     /* The screen's last rows: NOCLIP, PLANE, ATLAS BALL, NITRO BAZOOKA, and the last one toggles. */
-    CHECK(nw_mods_count() == 7);
+    CHECK(nw_mods_count() == 8);
     CHECK(strcmp(nw_mods_name(3), "NOCLIP") == 0 && strcmp(nw_mods_name(4), "PLANE") == 0);
     CHECK(strcmp(nw_mods_name(5), "ATLAS BALL") == 0 && strcmp(nw_mods_name(6), "NITRO BAZOOKA") == 0);
     bool plane_was = nw_mods_enabled(6);
