@@ -569,7 +569,13 @@ static void nw_menu_title(struct cursor_s *cursor, s32 paused)
     s32 i = 0;
     DrawMenuEntry(cursor, tNEWGAME[Game.language], &x, &y, &i);
     DrawMenuEntry(cursor, tLOADGAME[Game.language], &x, &y, &i);
-    DrawMenuEntry(cursor, nw_menu_mods[Game.language], &x, &y, &i);
+    /* The port's own row, showing how many mods are on so the feature is visible. */
+    int mods_active = 0;
+    for (int m = 0; m < nw_mods_count(); m++) {
+        if (nw_mods_enabled(m)) mods_active++;
+    }
+    SDL_snprintf(tbuf, sizeof(tbuf), "%s: %d", nw_menu_mods[Game.language], mods_active);
+    DrawMenuEntry(cursor, tbuf, &x, &y, &i);
     if (LANGUAGEOPTION) {
         SDL_snprintf(tbuf, sizeof(tbuf), "%s: %s", tLANGUAGE[Game.language], LanguageName[Game.language]);
         DrawMenuEntry(cursor, tbuf, &x, &y, &i);

@@ -45,6 +45,12 @@ extern f32 Level_GliderSpeed, Level_GliderRadius, Level_GliderCentreX, Level_Gli
     Level_GliderCeiling, Level_GliderCurrentCeiling, Level_GliderFloor, Level_DeadTime;
 void AddFlyingWumpa(struct nuvec_s *src, struct nuvec_s *dir, struct nuvec_s *dst, s32 destroy);
 
+/* Which crate the blast broke: 0x11 is the nitro the retail chain explodes for itself. */
+extern s32 temp_crate_type;
+/* The debris table is the decomp own; the nitro blast reads its own GreenBang row. */
+extern struct gdeb_s GDeb[170];
+void AddFiniteShotDebrisEffect(s32 *key, s32 effect, struct nuvec_s *pos, s32 n);
+
 /* The mods' own coin, self-seeded: retail's frand is never compiled in, and this is all the
    atlasphere's ballless roll needs. */
 static Uint64 nw_mods_coin_seed = 0x0123456789ABCDEFUL;
@@ -86,7 +92,7 @@ static const struct {
     { "infinite_lives", "INFINITE LIVES" },
     { "noclip", "NOCLIP" },
     { "plane", "PLANE" },
-    { "atlas", "ATLAS BALL" },
+    { "atlas", "ATLASPHERE" },
     { "nitro_bazooka", "NITRO BAZOOKA" },
 };
 
@@ -207,9 +213,13 @@ void nw_mods_toggle(int mod)
 /* A bazooka shot: the fruit slots retail fires into, its blast, and the crate drawn in the fruit's place. */
 #define NW_MODS_SHOTS 64   /* Wumpa[0x100 .. 0x13F], AddFlyingWumpa's own ring */
 #define NW_MODS_SHOT_FIRST 0x100
-#define NW_MODS_NITRO_RADIUS 1.25f /* of a crate and a half, the way a nitro takes what is around it */
+#define NW_MODS_NITRO_RADIUS 2.5f /* of two crates, the way a nitro takes what is around it */
 #define NW_MODS_NITRO_SCALE 0.25f  /* CData's own scale for a crate: half a unit of TNT */
 #define NW_MODS_NITRO_SPIN 0x600
+#define NW_MODS_NITRO_BLAST 4.0f /* the visual blast's own size, bigger than retail's 0x8's */
+#define NW_MODS_NITRO_SHRAPNEL 6 /* the green TNT's shrapnel, one burst per blast */
+/* The debris table row of the green TNT's own shrapnel (game/game_deb.c: "GreenBang"). */
+#define NW_MODS_NITRO_SHRAPNEL_ROW 150
 #define NW_MODS_PLANE_LIFT_DEGREES 15.0f /* DrawGlider's tilt for every level but the tornado and Crashteroids */
 #define NW_MODS_PLANE_RAD (32768.0f / 180.0f)
 
@@ -399,6 +409,9 @@ static void nw_mods_plane_draw(void)
 /* The plane's fruit shot: the bazooka's own fruit, fired forward along the plane's heading, as the
    retail tornado and boss planes fire their bullets (the tornado gun's own direction and nose). */
 #define NW_MODS_PLANE_FIRE_CD 0.12f /* seconds between fruit shots */
+/* The plane flies at retail's glider speed; a fruit must outrun it, so the nose's own
+   direction is scaled up before retail applies its own 0.2 units per frame. */
+#define NW_MODS_PLANE_FRUIT_SPEED 2.5f /* × retail's 0.2 units per frame = 0.5, outrunning the plane */
 
 static void nw_mods_plane_fire(struct creature_s *c, u16 hold)
 {
@@ -416,6 +429,7 @@ static void nw_mods_plane_fire(struct creature_s *c, u16 hold)
     struct nuvec_s src = { 0.0f, -6.0f, -50.0f }, dir, nose;
     NuVecMtxRotate(&dir, &src, &mat);
     NuVecNorm(&dir, &dir);
+    NuVecScale(&dir, &dir, NW_MODS_PLANE_FRUIT_SPEED);
     struct nuvec_s fwd = { 0.0f, 0.0f, -1.0f };
     NuVecMtxRotate(&fwd, &fwd, &mat);
     nose = PlayerGlider.Position;
@@ -494,13 +508,23 @@ static void nw_mods_nitro_blast(struct nuvec_s *at)
     hit.invincible = 1; /* nothing to kill: this is a plain object, not the player */
     /* The nitro's own kaboom hangs its sprite off the crate it broke (temp_pCrate), and that
        pointer is cleared every frame, so only a shot that found a crate may ask for it. */
-    if (HitCrates(&hit, 1) != 0) {
+    s32 crates = HitCrates(&hit, 1);
+    s32 crate_type = temp_crate_type;
+    if (crates != 0 && crate_type != 0x11) {
         AddKaboom(0x20, &pos, 0.0f);
-    } else {
-        AddKaboom(8, &pos, 0.0f);
+    } else if (crates == 0) {
+        AddKaboom(8, &pos, NW_MODS_NITRO_BLAST);
     }
-    GameSfx(0x33, &pos);
-    JudderGameCamera(&GameCam[0], 0.5f, 0);
+    /* The green TNT's own shrapnel: the same burst retail's nitro leaves, in every blast.
+       A 0x11 crate's chain already did the kaboom, the sound and the judder. */
+    if (GDeb[NW_MODS_NITRO_SHRAPNEL_ROW].i != -1) {
+        s32 key = -1;
+        AddFiniteShotDebrisEffect(&key, GDeb[NW_MODS_NITRO_SHRAPNEL_ROW].i, &pos, NW_MODS_NITRO_SHRAPNEL);
+    }
+    if (crates == 0 || crate_type != 0x11) {
+        GameSfx(0x33, &pos);
+        JudderGameCamera(&GameCam[0], 0.5f, 0);
+    }
     HitCreatures(&hit, 1, 2);
 }
 
