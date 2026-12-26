@@ -21,7 +21,23 @@ android {
         }
     }
     buildFeatures { prefab true }
+    packaging { resources { excludes += ["META-INF/**"] } }
     externalNativeBuild { cmake { path "../../CMakeLists.txt"; version "3.25.0+" } }
 }
 
-dependencies { implementation fileTree(dir: "libs", include: ["*.aar"]) }
+// MC PLAYER mod: the code that runs with the user's own classes goes in as an asset, not as app code.
+configurations { mcplayerJar { transitive = false } }
+def copyMcPlayer = tasks.register("copyMcPlayer", Copy) {
+    from configurations.mcplayerJar
+    into layout.buildDirectory.dir("generated/mcassets")
+    rename { "mcplayer.jar" }
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir("generated/mcassets").get().asFile)
+tasks.named("preBuild") { dependsOn copyMcPlayer }
+
+dependencies {
+    implementation fileTree(dir: "libs", include: ["*.aar"])
+    implementation "com.android.tools:r8:8.7.18"         // d8, to convert the jar on the phone
+    implementation "org.ow2.asm:asm-commons:9.7.1"       // to translate its names
+    mcplayerJar project(":mcplayer")
+}
