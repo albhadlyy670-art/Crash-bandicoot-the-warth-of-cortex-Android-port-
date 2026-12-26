@@ -3,6 +3,7 @@ package io.github.nuworld.android;
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import android.content.ContentValues;
+import android.content.Intent;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -18,6 +19,8 @@ import org.libsdl.app.SDLActivity;
 /* On every start, saves the log of earlier runs (including a crash) to Downloads/CrashWOC. */
 public class GameActivity extends SDLActivity {
     private WifiManager.MulticastLock multicast;
+    private static final int PICK_PLAYER_ZIP = 4711;
+    private McLoader mc;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -50,6 +53,49 @@ public class GameActivity extends SDLActivity {
     protected void onStop() {
         saveReports(); // while the game is still running, so its log lines are there
         super.onStop();
+    }
+
+    /* MC PLAYER mod. The game thread calls these (platform/mcjni.c). */
+    private synchronized McLoader mc() {
+        if (mc == null) mc = new McLoader(this);
+        return mc;
+    }
+
+    public void mcStart() {
+        if (mc().haveFiles()) {
+            mc().load(null);
+        } else {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAYER_ZIP);
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request != PICK_PLAYER_ZIP) {
+            super.onActivityResult(request, result, data);
+        } else if (result == RESULT_OK && data != null && data.getData() != null) {
+            mc().load(data.getData());
+        } else {
+            mc().cancelled();
+        }
+    }
+
+    public int mcState() { return mc().state(); }
+
+    public String mcStatus() { return mc().status(); }
+
+    public void mcSurfaces(float[] triangles, int count) { mc().surfaces(triangles, count); }
+
+    public void mcPlace(float x, float y, float z) { mc().place(x, y, z); }
+
+    public boolean mcTick(float forward, float yaw, boolean jump, boolean sprint, boolean sneak, float[] out) {
+        return mc().tick(forward, yaw, jump, sprint, sneak, out);
     }
 
     private void saveReports() {
