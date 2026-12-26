@@ -1,0 +1,17 @@
+/* BLOCK BUILD's item bar and camera stick on the touch screen (touch.c draws them). */
+#ifndef NUWORLD_PLATFORM_TOUCH_HUD_H
+#define NUWORLD_PLATFORM_TOUCH_HUD_H
+
+#define NW_HOTBAR_SLOTS 9
+
+typedef struct NwHotbar {
+    int visible;                /* frames left to show it: the mod refreshes it every frame */
+    int selected;
+    int tap;                    /* slot touched + 1, 0 none */
+    int count[NW_HOTBAR_SLOTS]; /* a number on the slot, 0 none */
+    unsigned char rgb[NW_HOTBAR_SLOTS][3]; /* a block slot's colour */
+} NwHotbar;
+
+extern NwHotbar nw_hotbar;
+
+#endif

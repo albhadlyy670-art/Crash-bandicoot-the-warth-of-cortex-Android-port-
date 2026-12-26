@@ -2,9 +2,13 @@
  * resized, and the layout is kept in a file in the app's storage. */
 #include <SDL3/SDL.h>
 
+#include "platform/item_art.h"
+#include "platform/touch_hud.h"
 #include "shim/shim.h"
 
-enum { K_BTN, K_STICK, K_F1, K_Q, K_EDIT, K_PERF };
+NwHotbar nw_hotbar;
+
+enum { K_BTN, K_STICK, K_F1, K_Q, K_EDIT, K_PERF, K_RSTICK };
 typedef struct Ctl {
     float x, y, r; /* centre as a fraction of the window, radius as a fraction of its height */
     int kind;
@@ -12,7 +16,8 @@ typedef struct Ctl {
     float c[3];
 } Ctl;
 
-#define NCTL 16
+#define NCTL 17
+#define RSTICK_INDEX 16
 #define EDIT_INDEX 14
 #define STICK_INDEX 11
 static const Ctl defaults[NCTL] = {
@@ -32,6 +37,7 @@ static const Ctl defaults[NCTL] = {
     { 0.58f, 0.09f, 0.07f, K_Q, 0, { 0.6f, 0.9f, 1.0f } },
     { 0.32f, 0.09f, 0.07f, K_EDIT, 0, { 1.0f, 0.6f, 0.1f } },
     { 0.45f, 0.27f, 0.07f, K_PERF, 0, { 0.5f, 1.0f, 0.5f } }, /* shows the speed overlay */
+    { 0.645f, 0.70f, 0.13f, K_RSTICK, 0, { 0.6f, 0.9f, 0.9f } }, /* BLOCK BUILD: looking */
 };
 /* only while editing: smaller, bigger, back to the defaults */
 static const Ctl edit_ctl[3] = {
@@ -49,7 +55,7 @@ static int selected = -1;
 static int quality_mode;
 static int pressed[NCTL];
 static bool tapped[NCTL];
-static float stick_x, stick_y;
+static float stick_x, stick_y, look_x, look_y;
 static struct { bool used; SDL_FingerID id; int ctl; float gx, gy; } fingers[10];
 
 static const char *layout_path(void)
@@ -121,7 +127,8 @@ static int hit(float fx, float fy, int w, int h)
         }
     }
     for (int i = 0; i < NCTL; i++) {
-        if (inside(&ctl[i], fx, fy, w, h, ctl[i].kind == K_STICK ? 1.4f : 1.0f)) return i;
+        if (ctl[i].kind == K_RSTICK && !editing && nw_hotbar.visible <= 0) continue;
+        if (inside(&ctl[i], fx, fy, w, h, ctl[i].kind == K_STICK || ctl[i].kind == K_RSTICK ? 1.3f : 1.0f)) return i;
     }
     return -1;
 }
@@ -133,8 +140,25 @@ static void stick_to(float fx, float fy, int w, int h)
     stick_y = SDL_clamp((fy - s->y) * h / (s->r * h), -1.0f, 1.0f);
 }
 
+static void look_to(float fx, float fy, int w, int h)
+{
+    const Ctl *s = &ctl[RSTICK_INDEX];
+    look_x = SDL_clamp((fx - s->x) * w / (s->r * h), -1.0f, 1.0f);
+    look_y = SDL_clamp((fy - s->y) * h / (s->r * h), -1.0f, 1.0f);
+}
+
+/* The item bar, bottom centre: its slot size and top left corner in pixels. */
+static float bar_slot(int w, int h, float *x, float *y)
+{
+    float size = h * 0.095f;
+    *x = w * 0.5f - size * NW_HOTBAR_SLOTS * 0.5f;
+    *y = h - size - h * 0.015f;
+    return size;
+}
+
 static void release_all(void)
 {
+    look_x = look_y = 0;
     SDL_zero(pressed);
     SDL_zero(tapped);
     stick_x = stick_y = 0;
@@ -160,6 +184,14 @@ void nw_touch_event(const SDL_Event *e)
     }
     if (t == SDL_EVENT_FINGER_DOWN && free_slot >= 0) {
         slot = free_slot;
+        float bx, by, size = bar_slot(w, h, &bx, &by);
+        if (!editing && nw_hotbar.visible > 0 && fy * h >= by && fx * w >= bx && fx * w < bx + size * NW_HOTBAR_SLOTS) {
+            nw_hotbar.tap = (int)((fx * w - bx) / size) + 1;
+            fingers[slot].used = true;
+            fingers[slot].id = e->tfinger.fingerID;
+            fingers[slot].ctl = -1;
+            return;
+        }
         int i = hit(fx, fy, w, h);
         fingers[slot].used = true;
         fingers[slot].id = e->tfinger.fingerID;
@@ -194,6 +226,9 @@ void nw_touch_event(const SDL_Event *e)
             case K_STICK:
                 stick_to(fx, fy, w, h);
                 break;
+            case K_RSTICK:
+                look_to(fx, fy, w, h);
+                break;
             case K_F1:
                 press_f1(e->tfinger.windowID, true);
                 break;
@@ -220,6 +255,9 @@ void nw_touch_event(const SDL_Event *e)
         if (ctl[i].kind == K_STICK) {
             if (up) stick_x = stick_y = 0;
             else stick_to(fx, fy, w, h);
+        } else if (ctl[i].kind == K_RSTICK) {
+            if (up) look_x = look_y = 0;
+            else look_to(fx, fy, w, h);
         } else if (up && ctl[i].kind == K_BTN && pressed[i] > 0) {
             pressed[i]--;
         } else if (up && ctl[i].kind == K_F1) {
@@ -251,6 +289,10 @@ void nw_touch_apply(NwPadInput *in)
     if (stick_x != 0 || stick_y != 0) {
         in->lx = (uint8_t)(128 + stick_x * 127);
         in->ly = (uint8_t)(128 + stick_y * 127);
+    }
+    if (nw_hotbar.visible > 0 && (look_x != 0 || look_y != 0)) {
+        in->rx = (uint8_t)(128 + look_x * 127);
+        in->ry = (uint8_t)(128 + look_y * 127);
     }
     /* menus read the D-pad */
     if (stick_x < -0.6f) in->buttons |= NW_PAD_LEFT;
@@ -390,6 +432,51 @@ static bool gl_start(void)
     return true;
 }
 
+/* A 3x5 digit of s pixels a dot. */
+static void digit(float x, float y, float s, int d)
+{
+    static const unsigned short font[10] = { 0x7B6F, 0x2C97, 0x73E7, 0x73CF, 0x5BC9, 0x79CF, 0x79EF, 0x7249, 0x7BEF, 0x7BCF };
+    for (int k = 0; k < 15; k++) {
+        if (font[d] & (0x4000 >> k)) quad(x + (k % 3) * s, y + (k / 3) * s, s * 0.5f, s * 0.5f);
+    }
+}
+
+static void draw_bar(int w, int h)
+{
+    float x, y, size = bar_slot(w, h, &x, &y);
+    for (int i = 0; i < NW_HOTBAR_SLOTS; i++) {
+        float cx = x + size * (i + 0.5f), cy = y + size * 0.5f, half = size * 0.47f;
+        static const float frame[3] = { 0.45f, 0.24f, 0.62f }, chosen[3] = { 1.0f, 0.75f, 0.17f }, back[3] = { 0.10f, 0.08f, 0.16f };
+        colour(i == nw_hotbar.selected ? chosen : frame);
+        quad(cx, cy, half, half);
+        colour(back);
+        float in = half - size * (i == nw_hotbar.selected ? 0.09f : 0.05f);
+        quad(cx, cy, in, in);
+        if (i < NW_ITEMS) {
+            float dot = size * 0.085f;
+            for (int py = 0; py < 8; py++) {
+                for (int px = 0; px < 8; px++) {
+                    char k = nw_item_art[i][py][px];
+                    if (k == '.') continue;
+                    nw_item_colour(k, cur);
+                    cur[3] = 255;
+                    quad(cx + (px - 3.5f) * dot, cy + (py - 3.5f) * dot, dot * 0.5f, dot * 0.5f);
+                }
+            }
+        } else {
+            cur[0] = nw_hotbar.rgb[i][0], cur[1] = nw_hotbar.rgb[i][1], cur[2] = nw_hotbar.rgb[i][2], cur[3] = 255;
+            quad(cx, cy, size * 0.27f, size * 0.27f);
+        }
+        if (nw_hotbar.count[i] > 0) {
+            int n = nw_hotbar.count[i] % 100;
+            float s = size * 0.055f;
+            cur[0] = cur[1] = cur[2] = cur[3] = 255;
+            if (n >= 10) digit(cx + size * 0.08f, cy + size * 0.12f, s, n / 10);
+            digit(cx + size * 0.28f, cy + size * 0.12f, s, n % 10);
+        }
+    }
+}
+
 void nw_touch_draw(SDL_Window *window)
 {
     int w, h;
@@ -399,12 +486,20 @@ void nw_touch_draw(SDL_Window *window)
     for (int i = 0; i < NCTL; i++) {
         const Ctl *c = &ctl[i];
         float cx = c->x * w, cy = c->y * h;
-        float r = c->r * (c->kind == K_STICK ? 1.0f : 0.8f) * h;
+        float r = c->r * (c->kind == K_STICK || c->kind == K_RSTICK ? 1.0f : 0.8f) * h;
+        if (c->kind == K_RSTICK && !editing && nw_hotbar.visible <= 0) continue;
         colour(c->c);
         if (c->kind == K_STICK) {
             float len = SDL_sqrtf(stick_x * stick_x + stick_y * stick_y), fit = len > 1.0f ? 1.0f / len : 1.0f;
             ring(cx, cy, r, r - 2 * line);
             disc(cx + stick_x * fit * r, cy + stick_y * fit * r, r * 0.4f);
+            continue;
+        }
+        if (c->kind == K_RSTICK) {
+            float len = SDL_sqrtf(look_x * look_x + look_y * look_y), fit = len > 1.0f ? 1.0f / len : 1.0f;
+            ring(cx, cy, r, r - 2 * line);
+            disc(cx + look_x * fit * r, cy + look_y * fit * r, r * 0.4f);
+            if (editing && i == selected) ring(cx, cy, r + 4 * line, r + 2 * line);
             continue;
         }
         ring(cx, cy, r, r - line);
@@ -432,6 +527,10 @@ void nw_touch_draw(SDL_Window *window)
             if (i == 0) quad(cx, cy, line * 0.6f, r / 2); /* + */
             if (i == 2) quad(cx, cy, r / 3, r / 3); /* reset: a filled square */
         }
+    }
+    if (nw_hotbar.visible > 0) {
+        nw_hotbar.visible--;
+        draw_bar(w, h);
     }
     if (!nverts) return;
 
