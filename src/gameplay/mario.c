@@ -1,5 +1,5 @@
 /* MARIO mod: libsm64 runs SM64's own Mario code (actions, physics, animations, voice) from the
-   player's ROM. Each tick the ARCTIC ANTICS collision round him becomes SM64 surfaces; his position
+   player's ROM. Each tick the level's collision round him becomes SM64 surfaces; his position
    and attacks are handed back to Crash's creature, so retail still does pickups, enemies and death. */
 #include "gameplay/mario.h"
 
@@ -26,6 +26,10 @@
 extern s32 Level, VEHICLECONTROL;
 extern struct creature_s *player;
 extern TerrainSetType *CurTerr;
+extern struct cammtx_s GameCam[];
+extern struct cursor_s Cursor;
+extern s32 vtog_blend, warp_level;
+extern f32 tumble_time, tumble_duration;
 extern struct nuvec_s WallSplList[];
 extern s32 WallSplCount;
 extern struct cratecube_s Crate[];
@@ -36,7 +40,8 @@ extern s32 GetCrateType(struct cratecube_s *crt, s32 flags);
 extern s32 HitCrates(struct obj_s *obj, s32 destroy);
 extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 
-#define NW_M_LEVEL 7        /* ARCTIC ANTICS */
+#define NW_M_LEVELS 0x23    /* levels below this are played; above are title and cut scenes */
+#define NW_M_WARP_ROOM 0x25
 #define NW_M_SCALE 150.0f   /* SM64 units per Crash unit: raise for a smaller Mario */
 #define NW_M_MIRROR (-1.0f) /* Crash's Z against SM64's: flip if Mario's model looks mirrored */
 #define NW_M_REACH 4.0f     /* terrain loaded this far round him, Crash units */
@@ -60,6 +65,7 @@ static struct {
     uint8_t *rom;
     bool failed, ready;
     int32_t id; /* -1: no Mario in the world */
+    s32 level;  /* the one he was made in */
     struct nuvec_s origin, last_pos;
     float ground_y, acc, hit_cool;
     Uint64 last_ns, log_ns, spent_surf, spent_tick, spent_audio;
@@ -328,7 +334,8 @@ static void nw_m_surfaces(struct nuvec_s at)
 
 static bool nw_m_wanted(const struct creature_s *c)
 {
-    return c && c == player && Level == NW_M_LEVEL && nw_mods_enabled(NW_MOD_MARIO) &&
+    return c && c == player && ((Level >= 0 && Level < NW_M_LEVELS) || Level == NW_M_WARP_ROOM) &&
+           nw_mods_enabled(NW_MOD_MARIO) &&
            (c->obj.vehicle == -1 || VEHICLECONTROL == 0);
 }
 
@@ -341,9 +348,23 @@ static void nw_m_delete(void)
     m.tris = 0;
 }
 
+/* Retail's scripted moves: the end of a level, the Warp Room's tumble and warp, a vehicle change. */
+static bool nw_m_scripted(const struct creature_s *c)
+{
+    return c->obj.dead != 0 || c->obj.finished != 0 || vtog_blend != 0 ||
+           (Level == NW_M_WARP_ROOM && (tumble_time < tumble_duration || warp_level != -1));
+}
+
+/* A menu holds the game still: Mario stays as he is. */
+static bool nw_m_held(void)
+{
+    return Cursor.wait != 0 ||
+           (Cursor.menu != -1 && Cursor.menu != 0x1F && Cursor.menu != 0x21 && Cursor.menu != 0x10);
+}
+
 bool nw_mario_active(const struct creature_s *c)
 {
-    return m.id >= 0 && nw_m_wanted(c) && !c->obj.dead;
+    return m.id >= 0 && m.level == Level && nw_m_wanted(c) && !nw_m_scripted(c);
 }
 
 struct nupad_s *nw_mario_pad(struct creature_s *c, struct nupad_s *pad)
@@ -360,6 +381,7 @@ struct nupad_s *nw_mario_pad(struct creature_s *c, struct nupad_s *pad)
 static bool nw_m_create(struct creature_s *c, struct nuvec_s feet)
 {
     m.origin = feet;
+    m.level = Level;
     nw_m_surfaces(feet);
     m.id = sm64_mario_create(0.0f, 0.2f * NW_M_SCALE, 0.0f);
     m.ground_y = feet.y;
@@ -391,8 +413,11 @@ static void nw_m_tick(struct creature_s *c)
     Uint64 t1 = SDL_GetTicksNS();
     m.spent_surf += t1 - t0;
 
-    /* Retail already turned the stick by the camera: hand SM64 a fixed camera and a world direction. */
-    float dx = c->obj.pad_dx, dz = c->obj.pad_dz * NW_M_MIRROR;
+    /* pad_dx and pad_dz are the raw stick: turn them by the camera as retail's own walk does, then
+       hand SM64 a fixed camera and a world direction. */
+    struct nuvec_s stick = { c->obj.pad_dx, 0.0f, c->obj.pad_dz };
+    NuVecRotateY(&stick, &stick, GameCam[0].yrot);
+    float dx = stick.x, dz = stick.z * NW_M_MIRROR;
     float len = sqrtf(dx * dx + dz * dz);
     in.camLookX = 0.0f;
     in.camLookZ = 1.0f;
@@ -470,8 +495,15 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     if (!c || c != player) {
         return;
     }
-    if (!nw_m_wanted(c) || c->obj.dead) {
-        nw_m_delete(); /* retail plays the death; he comes back at the checkpoint */
+    if (!nw_m_wanted(c) || nw_m_scripted(c)) {
+        nw_m_delete(); /* retail is in charge, with Crash on screen; Mario comes back after */
+        return;
+    }
+    if (m.id >= 0 && m.level != Level) {
+        nw_m_delete();
+    }
+    if (nw_m_held()) {
+        m.last_ns = SDL_GetTicksNS();
         return;
     }
     if (!nw_m_init()) {
@@ -489,7 +521,7 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
         return;
     }
 
-    u32 hold = pad ? pad->paddata : 0;
+    u32 hold = pad && !c->freeze ? pad->paddata : 0;
     m.a |= (hold & 0x40u) != 0;          /* cross: jump */
     m.b |= (hold & 0x80u) != 0;          /* square: punch, kick, dive */
     m.z |= (hold & (0x20u | 0x08u)) != 0; /* circle or R1: crouch, ground pound, long jump */

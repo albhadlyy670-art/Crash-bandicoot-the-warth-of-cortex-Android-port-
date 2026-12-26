@@ -1,4 +1,4 @@
-/* MARIO mod: SM64's Mario (libsm64) replaces Crash in ARCTIC ANTICS. */
+/* MARIO mod: SM64's Mario (libsm64) replaces Crash on foot: every level and the Warp Room. */
 #ifndef NUWORLD_GAMEPLAY_MARIO_H
 #define NUWORLD_GAMEPLAY_MARIO_H
 
