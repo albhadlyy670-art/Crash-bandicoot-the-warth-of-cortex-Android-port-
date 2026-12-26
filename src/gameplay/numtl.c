@@ -1,5 +1,6 @@
 #include "nu3d/numtl.h"
 #include "nu3d/numtl.retail.h"
+#include "gameplay/blocks.h"
 #include "gameplay/airindicator.h"
 #include "gameplay/mario.h"
 #include "gameplay/bosshealth.h"
@@ -17,6 +18,7 @@ void NuMtlRelease(void)
     NuMtlRelease__retail();
     nw_air_indicator_release();
     nw_mario_release();
+    nw_blocks_release();
     nw_boss_health_release();
     nw_boss_pics_release();
     nw_firefly_release();

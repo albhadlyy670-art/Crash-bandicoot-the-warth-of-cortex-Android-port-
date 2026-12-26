@@ -1,6 +1,7 @@
 /* The port's own gameplay mods: mods.toml beside settings.toml, and the screen in the title menu. */
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
+#include "gameplay/blocks.h"
 
 #include <SDL3/SDL.h>
 
@@ -96,6 +97,7 @@ static const struct {
     { "atlas", "ATLASPHERE" },
     { "nitro_bazooka", "NITRO BAZOOKA" },
     { "mario", "MARIO" },
+    { "block_build", "BLOCK BUILD" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -136,6 +138,7 @@ void nw_mods_load(const char *root)
     SDL_free(nw_mods_root);
     nw_mods_root = root ? SDL_strdup(root) : NULL;
     nw_mario_set_root(root);
+    nw_blocks_set_root(root);
     for (int m = 0; m < NW_MODS_COUNT; m++) {
         nw_mods_on[m] = false;
     }
@@ -194,10 +197,20 @@ void nw_mods_toggle(int mod)
         return;
     }
     nw_mods_on[mod] = !nw_mods_on[mod];
+    if (mod == NW_MOD_BLOCKS && nw_mods_on[mod]) { /* these move the player too */
+        nw_mods_on[NW_MOD_MARIO] = nw_mods_on[NW_MOD_NOCLIP] = nw_mods_on[NW_MOD_PLANE] = false;
+        nw_mods_on[NW_MOD_ATLAS] = nw_mods_on[NW_MOD_NITRO_BAZOOKA] = false;
+    } else if (nw_mods_on[mod] && (mod == NW_MOD_MARIO || mod == NW_MOD_NOCLIP || mod == NW_MOD_PLANE ||
+                                   mod == NW_MOD_ATLAS || mod == NW_MOD_NITRO_BAZOOKA)) {
+        nw_mods_on[NW_MOD_BLOCKS] = false;
+    }
     nw_mods_apply();
     nw_mods_save();
     if (mod == NW_MOD_MARIO && nw_mods_on[mod]) {
         nw_mario_pick_rom();
+    }
+    if (mod == NW_MOD_BLOCKS && nw_mods_on[mod]) {
+        nw_blocks_pick_pack();
     }
 }
 
