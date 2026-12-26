@@ -1,0 +1,5 @@
+/* The code that runs beside the player's classes. The app ships it as an asset and converts it to dex
+   on the phone, together with the user's jar. No lambdas here: d8 runs with desugaring off. */
+plugins { id "java-library" }
+java { sourceCompatibility = JavaVersion.VERSION_1_8; targetCompatibility = JavaVersion.VERSION_1_8 }
+dependencies { compileOnly project(":mcstubs") }
