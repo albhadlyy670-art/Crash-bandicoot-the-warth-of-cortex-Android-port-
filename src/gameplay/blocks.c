@@ -20,7 +20,9 @@
 #include "numath/numtx.h"
 #include "numath/nuvec.h"
 #include "nups2/ps2ctl.h"
+#include "platform/item_art.h"
 #include "platform/log.h"
+#include "platform/touch_hud.h"
 
 /* Declared by no header. */
 extern s32 Level, VEHICLECONTROL;
@@ -40,8 +42,16 @@ extern struct numtx_s numtx_identity;
 extern s32 GetCrateType(struct cratecube_s *crt, s32 flags);
 extern s32 HitCrates(struct obj_s *obj, s32 destroy);
 extern s32 KillPlayer(struct obj_s *obj, s32 anim);
+extern s32 HitCreatures(struct obj_s *obj, s32 how, s32 hit_type);
+extern void AddKaboom(s32 type, struct nuvec_s *pos, f32 radius);
+extern void GameSfx(s32 sfx, struct nuvec_s *pos);
+extern void JudderGameCamera(struct cammtx_s *cam, f32 time, struct nuvec_s *pos);
 void NuCameraSet(struct nucamera_s *cam);
 void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, s32 align, s32 colour);
+
+#ifndef __ANDROID__
+NwHotbar nw_hotbar; /* touch.c, which owns it, is Android only */
+#endif
 
 #define LEVELS 0x23 /* levels below this are played; above are title and cut scenes */
 #define WARP_ROOM 0x25
@@ -66,10 +76,10 @@ void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, 
 #define ATLAS_W 512
 #define ATLAS_H 128
 
-enum { B_NONE, B_GRASS, B_DIRT, B_STONE, B_COBBLE, B_LOG, B_PLANKS, B_LEAVES, B_GLASS, B_SAND, B_COUNT };
-enum { T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_STONE, T_COBBLE, T_LOG_SIDE, T_LOG_TOP, T_PLANKS, T_LEAVES, T_GLASS, T_SAND, T_COUNT };
+enum { B_NONE, B_GRASS, B_DIRT, B_STONE, B_COBBLE, B_LOG, B_PLANKS, B_LEAVES, B_GLASS, B_SAND, B_BOOM, B_COUNT };
+enum { T_GRASS_TOP, T_GRASS_SIDE, T_DIRT, T_STONE, T_COBBLE, T_LOG_SIDE, T_LOG_TOP, T_PLANKS, T_LEAVES, T_GLASS, T_SAND, T_BOOM, T_BOOM_TOP, T_COUNT };
 
-static const char *const block_names[B_COUNT] = { "", "GRASS", "DIRT", "STONE", "COBBLE", "LOG", "PLANKS", "LEAVES", "GLASS", "SAND" };
+static const char *const block_names[B_COUNT] = { "", "GRASS", "DIRT", "STONE", "COBBLE", "LOG", "PLANKS", "LEAVES", "GLASS", "SAND", "BOOM CRATE" };
 /* top, side, bottom */
 static const uint8_t block_tiles[B_COUNT][3] = {
     { 0, 0, 0 },
@@ -82,6 +92,7 @@ static const uint8_t block_tiles[B_COUNT][3] = {
     { T_LEAVES, T_LEAVES, T_LEAVES },
     { T_GLASS, T_GLASS, T_GLASS },
     { T_SAND, T_SAND, T_SAND },
+    { T_BOOM_TOP, T_BOOM, T_BOOM_TOP },
 };
 /* File names looked for in the player's pack, and the built-in colour (r, g, b). */
 static const struct {
@@ -93,12 +104,31 @@ static const struct {
     { "stone", { 122, 124, 130 }, 22 },    { "cobblestone", { 112, 112, 112 }, 60 }, { "log_oak", { 104, 78, 46 }, 26 },
     { "log_oak_top", { 170, 136, 82 }, 26 }, { "planks_oak", { 172, 134, 80 }, 20 }, { "leaves_oak", { 52, 118, 46 }, 60 },
     { "glass", { 176, 218, 232 }, 8 },     { "sand", { 220, 204, 150 }, 20 },
+    { "nw_boom_side", { 126, 72, 178 }, 16 }, { "nw_boom_top", { 90, 60, 120 }, 16 },
 };
 
 typedef struct Cell {
     int16_t x, y, z;
     uint8_t used, type; /* used with type B_NONE: a broken block's slot */
 } Cell;
+
+#define MAX_ARROWS 16
+#define MAX_PRIMED 32
+#define BOLTS 64
+
+enum { S_BLADE, S_BOW, S_BOLTS, S_BOOM, S_SPARKER, S_BLOCKS };
+
+typedef struct Arrow {
+    struct nuvec_s pos, vel;
+    int life; /* ticks left, 0 free */
+    bool stuck;
+} Arrow;
+
+typedef struct Primed {
+    struct nuvec_s pos; /* the middle of its foot */
+    float vy;
+    int fuse; /* ticks left, 0 free */
+} Primed;
 
 typedef struct Box {
     float x0, y0, z0, x1, y1, z1;
@@ -112,7 +142,11 @@ static struct {
     bool dirty, on, first_person, ground;
     struct nuvec_s pos, prev, last_obj; /* pos: the feet */
     float vy, yaw, pitch, acc, ground_y, hit_cool;
-    int selected;
+    int slot, bolts;
+    uint8_t slot_block[NW_HOTBAR_SLOTS - S_BLOCKS];
+    Arrow arrows[MAX_ARROWS];
+    Primed primed[MAX_PRIMED];
+    float draw, swing, kx, kz; /* the bow's pull in seconds, the swing's time left, a blast's push */
     u32 held, pressed;
     Uint64 last_ns;
     Box boxes[MAX_BOXES];
@@ -122,7 +156,7 @@ static struct {
     uint8_t atlas[ATLAS_W * ATLAS_H * 4];
     bool atlas_ready;
     struct numtl_s *mtl_blocks, *mtl_plain;
-} b = { .level = -1, .selected = B_GRASS };
+} b = { .level = -1, .bolts = BOLTS, .slot_block = { B_GRASS, B_DIRT, B_STONE, B_PLANKS } };
 
 /* --- the blocks ------------------------------------------------------------------------------- */
 
@@ -218,6 +252,9 @@ static void world_load(int level)
     b.count = b.used = 0;
     b.dirty = false;
     b.level = level;
+    b.bolts = BOLTS;
+    memset(b.arrows, 0, sizeof(b.arrows));
+    memset(b.primed, 0, sizeof(b.primed));
     char path[1024];
     size_t size = 0;
     world_path(path, sizeof(path), level);
@@ -263,6 +300,14 @@ static void tile_builtin(int t)
             }
             if ((t == T_PLANKS && py % 4 == 0) || (t == T_LOG_SIDE && px % 4 == 0) || (t == T_GLASS && (px % 15 == 0 || py % 15 == 0))) {
                 d -= 40;
+            }
+            static const uint8_t amber[3] = { 255, 190, 44 };
+            if (t == T_BOOM && py >= 5 && py < 11) {
+                c = amber;
+                if (py >= 7 && py < 9 && px % 3 == 0) d -= 180;
+            }
+            if (t == T_BOOM_TOP && (px - 8) * (px - 8) + (py - 8) * (py - 8) < 14) {
+                c = amber;
             }
             atlas_put(t, x, y, SDL_clamp(c[0] + d, 0, 255), SDL_clamp(c[1] + d, 0, 255), SDL_clamp(c[2] + d, 0, 255));
         }
@@ -497,6 +542,157 @@ static void walk_axis(float dx, float dz)
     b.pos = next;
 }
 
+/* A box round `at` for retail's crate and creature tests. */
+static struct obj_s hit_volume(const struct creature_s *c, struct nuvec_s at, float radius, float bot, float top, u16 attack)
+{
+    struct obj_s hit = c->obj;
+    hit.pos = at;
+    hit.bot = bot;
+    hit.top = top;
+    hit.SCALE = 1.0f;
+    hit.RADIUS = radius;
+    hit.attack = attack;
+    return hit;
+}
+
+static bool creature_hit(const struct creature_s *c, struct nuvec_s at, float radius, int how)
+{
+    struct obj_s hit = hit_volume(c, at, radius, -radius, radius, 2);
+    return HitCreatures(&hit, how, 2) != 0;
+}
+
+static void prime(int x, int y, int z, int fuse)
+{
+    for (int i = 0; i < MAX_PRIMED; i++) {
+        if (!b.primed[i].fuse) {
+            block_set(x, y, z, B_NONE);
+            b.primed[i] = (Primed){ { (x + 0.5f) * BLOCK, y * BLOCK, (z + 0.5f) * BLOCK }, 0.05f, fuse };
+            return;
+        }
+    }
+}
+
+/* The blocks in reach go, other boom crates light, and retail's crates, enemies and effects follow. */
+static void explode(struct creature_s *c, struct nuvec_s at)
+{
+    at.y += BLOCK * 0.5f;
+    int cx = cell_of(at.x), cy = cell_of(at.y), cz = cell_of(at.z);
+    for (int x = -3; x <= 3; x++) {
+        for (int y = -3; y <= 3; y++) {
+            for (int z = -3; z <= 3; z++) {
+                if (x * x + y * y + z * z > 12) continue;
+                int type = block_at(cx + x, cy + y, cz + z);
+                if (type == B_BOOM) {
+                    prime(cx + x, cy + y, cz + z, 10 + ((x * 7 + y * 5 + z * 3) & 15));
+                } else if (type != B_NONE) {
+                    block_set(cx + x, cy + y, cz + z, B_NONE);
+                }
+            }
+        }
+    }
+    const struct crategroup_s *group = CrateGroup;
+    for (int i = 0; i < CRATEGROUPCOUNT; i++, group++) {
+        struct cratecube_s *crate = &Crate[group->iCrate];
+        for (int j = 0; j < group->nCrates; j++, crate++) {
+            float dx = crate->pos.x - at.x, dy = crate->pos.y - at.y, dz = crate->pos.z - at.z;
+            if (crate->on && dx * dx + dy * dy + dz * dz < 4.0f) {
+                crate_hit(c, crate->pos, 0.05f, 0.45f, 2);
+            }
+        }
+    }
+    for (int i = 0; i < 8; i++) { /* one test takes one creature */
+        if (!creature_hit(c, at, 1.8f, 2)) break;
+    }
+    AddKaboom(8, &at, 4.0f);
+    GameSfx(0x33, &at);
+    JudderGameCamera(&GameCam[0], 0.5f, 0);
+    float dx = b.pos.x - at.x, dy = b.pos.y + TALL * 0.5f - at.y, dz = b.pos.z - at.z;
+    float d = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (d < 2.5f) { /* thrown, not hurt */
+        float push = 0.3f * (1.0f - d / 2.5f);
+        float flat = sqrtf(dx * dx + dz * dz) + 0.001f;
+        b.kx += dx / flat * push;
+        b.kz += dz / flat * push;
+        b.vy = SDL_max(b.vy, push);
+        b.ground = false;
+    }
+}
+
+static void shoot(float power)
+{
+    for (int i = 0; i < MAX_ARROWS && b.bolts > 0; i++) {
+        if (b.arrows[i].life) continue;
+        float pitch = b.first_person ? b.pitch : -0.05f, speed = 1.5f * power; /* 60 blocks a second, full */
+        b.arrows[i] = (Arrow){ { b.pos.x, b.pos.y + EYE - 0.08f, b.pos.z },
+                               { sinf(b.yaw) * cosf(pitch) * speed, -sinf(pitch) * speed, cosf(b.yaw) * cosf(pitch) * speed },
+                               200, false };
+        b.bolts--;
+        GameSfx(0x37, &b.pos);
+        return;
+    }
+}
+
+static void arrow_tick(struct creature_s *c, Arrow *a)
+{
+    a->life--;
+    if (a->stuck) {
+        float dx = a->pos.x - b.pos.x, dy = a->pos.y - b.pos.y - 0.4f, dz = a->pos.z - b.pos.z;
+        if (dx * dx + dz * dz < 0.16f && fabsf(dy) < 0.6f && b.bolts < BOLTS) {
+            b.bolts++;
+            a->life = 0;
+        }
+        return;
+    }
+    const int steps = 8;
+    for (int s = 0; s < steps; s++) {
+        struct nuvec_s step = { a->vel.x / steps, a->vel.y / steps, a->vel.z / steps };
+        struct nuvec_s next = { a->pos.x + step.x, a->pos.y + step.y, a->pos.z + step.z };
+        if (creature_hit(c, next, 0.12f, 1) || crate_hit(c, next, -0.08f, 0.08f, 2)) {
+            a->life = 0;
+            return;
+        }
+        struct nuvec_s from = { next.x, next.y + 0.3f, next.z }, vel = step;
+        float floor = level_floor(from);
+        if (block_at(cell_of(next.x), cell_of(next.y), cell_of(next.z)) || (floor > NO_FLOOR && next.y <= floor) ||
+            NewRayCast(&a->pos, &vel, 0.02f) != 0) {
+            a->stuck = true;
+            a->life = 600;
+            return;
+        }
+        a->pos = next;
+    }
+    a->vel.x *= 0.99f, a->vel.z *= 0.99f;
+    a->vel.y = a->vel.y * 0.99f - 0.025f;
+}
+
+static void primed_tick(struct creature_s *c, Primed *p)
+{
+    float next = p->pos.y + p->vy;
+    float floor = level_floor(p->pos);
+    if (block_at(cell_of(p->pos.x), cell_of(next), cell_of(p->pos.z))) {
+        next = (cell_of(next) + 1) * BLOCK;
+        p->vy = 0.0f;
+    } else if (floor > NO_FLOOR && next < floor) {
+        next = floor;
+        p->vy = 0.0f;
+    }
+    p->pos.y = next;
+    p->vy = SDL_max((p->vy - GRAVITY) * DRAG, -0.6f);
+    if (--p->fuse == 0) {
+        explode(c, p->pos);
+    }
+}
+
+static void things_tick(struct creature_s *c)
+{
+    for (int i = 0; i < MAX_ARROWS; i++) {
+        if (b.arrows[i].life) arrow_tick(c, &b.arrows[i]);
+    }
+    for (int i = 0; i < MAX_PRIMED; i++) {
+        if (b.primed[i].fuse) primed_tick(c, &b.primed[i]);
+    }
+}
+
 static void physics_tick(struct creature_s *c, float dirx, float dirz)
 {
     b.prev = b.pos;
@@ -504,6 +700,9 @@ static void physics_tick(struct creature_s *c, float dirx, float dirz)
     float speed = (b.held & 0x02u) ? SPRINT : WALK;
     walk_axis(dirx * speed, 0.0f);
     walk_axis(0.0f, dirz * speed);
+    walk_axis(b.kx, 0.0f);
+    walk_axis(0.0f, b.kz);
+    b.kx *= 0.8f, b.kz *= 0.8f;
 
     if ((b.held & 0x40u) && b.ground) {
         b.vy = JUMP;
@@ -597,27 +796,67 @@ static void aim(void)
     }
 }
 
-static void actions(struct creature_s *c)
+static int held_block(void)
 {
-    if (b.pressed & 0x04u) b.selected = b.selected <= 1 ? B_COUNT - 1 : b.selected - 1;
-    if (b.pressed & 0x08u) b.selected = b.selected >= B_COUNT - 1 ? 1 : b.selected + 1;
+    return b.slot >= S_BLOCKS ? b.slot_block[b.slot - S_BLOCKS] : b.slot == S_BOOM ? B_BOOM : B_NONE; /* sparker: none */
+}
+
+static void actions(struct creature_s *c, float dt)
+{
+    if (b.pressed & 0x04u) b.slot = (b.slot + NW_HOTBAR_SLOTS - 1) % NW_HOTBAR_SLOTS;
+    if (b.pressed & 0x08u) b.slot = (b.slot + 1) % NW_HOTBAR_SLOTS;
+    if (nw_hotbar.tap) {
+        b.slot = SDL_clamp(nw_hotbar.tap - 1, 0, NW_HOTBAR_SLOTS - 1);
+        nw_hotbar.tap = 0;
+    }
+    if ((b.pressed & 0x200u) && b.slot >= S_BLOCKS) { /* L3: another block in this slot */
+        uint8_t *type = &b.slot_block[b.slot - S_BLOCKS];
+        *type = *type >= B_SAND ? B_GRASS : *type + 1;
+    }
     if (b.pressed & 0x10u) b.first_person = !b.first_person;
     aim();
+    if (b.swing > 0.0f) b.swing -= dt;
+    struct nuvec_s front = { b.pos.x + sinf(b.yaw) * 0.45f, b.pos.y, b.pos.z + cosf(b.yaw) * 0.45f };
     if (b.pressed & 0x80u) {
-        if (b.has_target) {
+        b.swing = 0.25f;
+        bool hit = false;
+        if (b.slot == S_BLADE) { /* a wide cut: everything just ahead */
+            struct nuvec_s chest = { front.x, front.y + 0.45f, front.z };
+            hit = creature_hit(c, chest, 0.55f, 1);
+            hit |= crate_hit(c, front, 0.05f, 0.8f, 2);
+            b.hit_cool = 0.3f;
+            GameSfx(0x39, &front);
+        }
+        if (!hit && b.has_target) {
             block_set(b.target[0], b.target[1], b.target[2], B_NONE);
-        } else { /* no block there: punch crates and enemies */
-            struct nuvec_s front = { b.pos.x + sinf(b.yaw) * 0.4f, b.pos.y, b.pos.z + cosf(b.yaw) * 0.4f };
+        } else if (!hit && b.slot != S_BLADE) { /* a punch */
             crate_hit(c, front, 0.05f, 0.8f, 2);
             b.hit_cool = 0.25f;
         }
     }
-    if ((b.pressed & 0x20u) && b.has_place && block_set(b.place[0], b.place[1], b.place[2], b.selected)) {
+    if ((b.pressed & 0x20u) && b.slot == S_SPARKER) {
+        b.swing = 0.25f;
+        if (b.has_target && block_at(b.target[0], b.target[1], b.target[2]) == B_BOOM) {
+            prime(b.target[0], b.target[1], b.target[2], 80); /* four seconds */
+            GameSfx(0x26, 0);
+        }
+    }
+    if ((b.pressed & 0x20u) && held_block() != B_NONE && b.has_place &&
+        block_set(b.place[0], b.place[1], b.place[2], held_block())) {
+        b.swing = 0.2f;
         boxes_gather();
         Box hit;
         if (overlaps(b.pos, &hit)) { /* never inside himself */
             block_set(b.place[0], b.place[1], b.place[2], B_NONE);
         }
+    }
+    /* The bow: hold circle to pull, let go to shoot. */
+    if (b.slot == S_BOW && (b.held & 0x20u) && b.bolts > 0) {
+        b.draw += dt;
+    } else if (b.draw > 0.0f) {
+        float t = SDL_min(b.draw, 1.0f), power = (t * t + 2.0f * t) / 3.0f;
+        if (b.slot == S_BOW && power >= 0.1f) shoot(power);
+        b.draw = 0.0f;
     }
     b.pressed = 0;
 }
@@ -672,6 +911,9 @@ void nw_blocks_move(struct creature_s *c, struct nupad_s *pad)
     }
     if (!wanted(c) || c->obj.dead) {
         b.on = false;
+        b.draw = 0.0f;
+        nw_hotbar.visible = 0;
+        nw_hotbar.tap = 0;
         world_save();
         return;
     }
@@ -703,6 +945,7 @@ void nw_blocks_move(struct creature_s *c, struct nupad_s *pad)
 
     u32 hold = pad && !c->freeze ? pad->paddata : 0;
     b.pressed |= hold & ~b.held;
+    nw_hotbar.visible = 8;
     b.held = hold;
 
     Uint64 now = SDL_GetTicksNS();
@@ -741,9 +984,15 @@ void nw_blocks_move(struct creature_s *c, struct nupad_s *pad)
     while (b.acc >= TICK) {
         b.acc -= TICK;
         physics_tick(c, dirx, dirz);
+        things_tick(c);
     }
     boxes_gather();
-    actions(c);
+    actions(c, dt);
+    nw_hotbar.selected = b.slot;
+    nw_hotbar.count[S_BOLTS] = b.bolts;
+    for (int i = S_BLOCKS; i < NW_HOTBAR_SLOTS; i++) {
+        memcpy(nw_hotbar.rgb[i], tiles[block_tiles[b.slot_block[i - S_BLOCKS]][0]].rgb, 3);
+    }
 
     c->obj.pos = (struct nuvec_s){ b.pos.x, b.pos.y - c->obj.bot * c->obj.SCALE, b.pos.z };
     c->obj.mom.x = c->obj.mom.z = 0.0f;
@@ -862,56 +1111,141 @@ static void draw_blocks(void)
     }
 }
 
-/* One coloured box of the builder, turned to where he faces. */
-static NwVuSpriteVertex *part(NwVuSpriteVertex *v, struct nuvec_s at, float cx, float cy, float cz, float sx, float sy,
-                              float sz, const uint8_t rgb[3])
+/* A right, up and forward to build a coloured box in. */
+typedef struct Frame {
+    struct nuvec_s o, r, u, f;
+} Frame;
+
+static Frame frame_yaw(struct nuvec_s o, float yaw)
 {
-    float s = sinf(b.yaw), c = cosf(b.yaw);
+    float s = sinf(yaw), c = cosf(yaw);
+    return (Frame){ o, { c, 0.0f, -s }, { 0.0f, 1.0f, 0.0f }, { s, 0.0f, c } };
+}
+
+#define PLAIN_VERTS 9000
+static NwVuSpriteVertex plain[PLAIN_VERTS];
+static int nplain;
+
+static void part(const Frame *w, float cx, float cy, float cz, float sx, float sy, float sz, const uint8_t rgb[3])
+{
+    if (nplain + 36 > PLAIN_VERTS) {
+        return;
+    }
+    NwVuSpriteVertex *v = &plain[nplain];
     for (int f = 0; f < 6; f++) {
         for (int k = 0; k < 6; k++) {
             const uint8_t *p = faces[f][corner[k]];
             float x = cx + (p[0] - 0.5f) * sx, y = cy + (p[1] - 0.5f) * sy, z = cz + (p[2] - 0.5f) * sz;
-            v = vertex(v, at.x + x * c + z * s, at.y + y, at.z + z * c - x * s, 0.5f, 0.5f, rgb[0] / 255.0f * light[f],
+            v = vertex(v, w->o.x + w->r.x * x + w->u.x * y + w->f.x * z, w->o.y + w->r.y * x + w->u.y * y + w->f.y * z,
+                       w->o.z + w->r.z * x + w->u.z * y + w->f.z * z, 0.5f, 0.5f, rgb[0] / 255.0f * light[f],
                        rgb[1] / 255.0f * light[f], rgb[2] / 255.0f * light[f]);
         }
     }
-    return v;
+    nplain += 36;
 }
 
-/* The builder, and a small marker in the cell a block would fill. */
-static void draw_plain(bool body)
+/* The held item: its art, a dot deep, standing edge on as if in a hand; `dot` is a pixel's size. */
+static void held_item(const Frame *w, float dot, float pull)
+{
+    if (b.slot == S_BOOM || b.slot >= S_BLOCKS) {
+        const uint8_t *rgb = tiles[block_tiles[held_block()][1]].rgb;
+        part(w, 0.0f, 0.0f, 0.0f, dot * 5, dot * 5, dot * 5, rgb);
+        return;
+    }
+    for (int py = 0; py < 8; py++) {
+        for (int px = 0; px < 8; px++) {
+            char k = nw_item_art[b.slot][py][px];
+            if (k != '.') {
+                unsigned char rgb[3] = { 0, 0, 0 };
+                nw_item_colour(k, rgb);
+                part(w, 0.0f, (3.5f - py) * dot, (px - 3.5f) * dot - pull, dot, dot, dot, rgb);
+            }
+        }
+    }
+}
+
+static void build_plain(bool body, bool view)
 {
     static const uint8_t teal[3] = { 40, 170, 160 }, dark[3] = { 54, 58, 72 }, white[3] = { 245, 245, 245 },
-                         amber[3] = { 255, 176, 32 };
-    bool marker = b.has_place;
-    int boxes = (body ? 9 : 0) + (marker ? 1 : 0);
-    if (!boxes) {
+                         amber[3] = { 255, 176, 32 }, purple[3] = { 126, 72, 178 }, wood[3] = { 160, 108, 58 };
+    nplain = 0;
+    float swing = b.swing > 0.0f ? sinf(b.swing * 12.566f) : 0.0f, pull = SDL_min(b.draw, 1.0f);
+    if (body) { /* a round-shouldered robot: one wheel, a wide body, one eye, an antenna */
+        Frame w = frame_yaw(b.pos, b.yaw);
+        part(&w, 0.0f, 0.08f, 0.0f, 0.10f, 0.16f, 0.16f, dark);
+        part(&w, 0.0f, 0.22f, 0.0f, 0.20f, 0.12f, 0.14f, dark);
+        part(&w, 0.0f, 0.45f, 0.0f, 0.36f, 0.34f, 0.26f, teal);
+        part(&w, -0.23f, 0.44f, 0.04f, 0.08f, 0.24f, 0.08f, amber);
+        part(&w, 0.23f, 0.44f, 0.04f + swing * 0.1f, 0.08f, 0.24f, 0.08f, amber);
+        part(&w, 0.0f, 0.73f, 0.0f, 0.28f, 0.18f, 0.22f, white);
+        part(&w, 0.0f, 0.73f, 0.115f, 0.10f, 0.10f, 0.02f, dark);
+        part(&w, 0.0f, 0.87f, 0.0f, 0.02f, 0.10f, 0.02f, dark);
+        part(&w, 0.0f, 0.94f, 0.0f, 0.06f, 0.06f, 0.06f, amber);
+        Frame hand = w;
+        hand.o = (struct nuvec_s){ b.pos.x + w.r.x * 0.28f + w.f.x * (0.14f + swing * 0.1f), b.pos.y + 0.46f,
+                                   b.pos.z + w.r.z * 0.28f + w.f.z * (0.14f + swing * 0.1f) };
+        held_item(&hand, 0.032f, 0.0f);
+    }
+    if (view) { /* in the lower right of the eye's view */
+        struct nuvec_s f = look_dir(), r = { cosf(b.yaw), 0.0f, -sinf(b.yaw) };
+        struct nuvec_s u = { f.y * r.z - f.z * r.y, f.z * r.x - f.x * r.z, f.x * r.y - f.y * r.x };
+        float ahead = 0.62f + swing * 0.12f - pull * 0.08f, side = 0.30f - pull * 0.12f, down = 0.22f + swing * 0.05f;
+        float t = SDL_clamp(b.acc / TICK, 0.0f, 1.0f);
+        struct nuvec_s eye = { b.prev.x + (b.pos.x - b.prev.x) * t, b.prev.y + (b.pos.y - b.prev.y) * t + EYE,
+                               b.prev.z + (b.pos.z - b.prev.z) * t };
+        Frame w = { { eye.x + f.x * ahead + r.x * side - u.x * down, eye.y + f.y * ahead + r.y * side - u.y * down,
+                      eye.z + f.z * ahead + r.z * side - u.z * down },
+                    r, u, f };
+        held_item(&w, 0.026f, 0.0f);
+    }
+    for (int i = 0; i < MAX_ARROWS; i++) {
+        const Arrow *a = &b.arrows[i];
+        float len = sqrtf(a->vel.x * a->vel.x + a->vel.y * a->vel.y + a->vel.z * a->vel.z);
+        if (!a->life || len < 0.001f) continue;
+        Frame w = frame_yaw(a->pos, 0.0f);
+        for (int k = 0; k < 6; k++) {
+            float back = -0.05f * k / len;
+            float size = k == 0 ? 0.045f : k == 5 ? 0.055f : 0.022f;
+            part(&w, a->vel.x * back, a->vel.y * back, a->vel.z * back, size, size, size, k == 0 ? white : k == 5 ? amber : wood);
+        }
+    }
+    for (int i = 0; i < MAX_PRIMED; i++) {
+        const Primed *p = &b.primed[i];
+        if (!p->fuse) continue;
+        Frame w = frame_yaw(p->pos, 0.0f);
+        bool flash = (p->fuse / 5) & 1;
+        float grow = p->fuse < 10 ? 1.0f + (10 - p->fuse) * 0.03f : 1.0f;
+        part(&w, 0.0f, 0.25f, 0.0f, 0.5f * grow, 0.5f * grow, 0.5f * grow, flash ? white : purple);
+        part(&w, 0.0f, 0.25f, 0.0f, 0.52f * grow, 0.14f, 0.52f * grow, amber);
+    }
+    if (b.has_target) { /* the edges of the block he is pointing at */
+        struct nuvec_s o = { (b.target[0] + 0.5f) * BLOCK, (b.target[1] + 0.5f) * BLOCK, (b.target[2] + 0.5f) * BLOCK };
+        Frame w = frame_yaw(o, 0.0f);
+        const float h = BLOCK * 0.505f, l = BLOCK * 1.02f, t = 0.012f;
+        for (int k = 0; k < 4; k++) {
+            float p = (k & 1) ? h : -h, q = (k & 2) ? h : -h;
+            part(&w, 0.0f, p, q, l, t, t, amber);
+            part(&w, p, 0.0f, q, t, l, t, amber);
+            part(&w, p, q, 0.0f, t, t, l, amber);
+        }
+    } else if (b.has_place && view) {
+        struct nuvec_s o = { (b.place[0] + 0.5f) * BLOCK, (b.place[1] + 0.5f) * BLOCK, (b.place[2] + 0.5f) * BLOCK };
+        Frame w = frame_yaw(o, 0.0f);
+        part(&w, 0.0f, 0.0f, 0.0f, 0.03f, 0.03f, 0.03f, amber);
+    }
+}
+
+static void draw_plain(void)
+{
+    if (!nplain) {
         return;
     }
     struct rndrstream_s *rs = &b.mtl_plain->rs;
     NwVuSpriteVertex *v;
     NuRndrStreamAddMtl(rs, b.mtl_plain);
     NuRndrSetLocalMtx(&numtx_identity, 2);
-    nw_rndr_verts(rs, NW_VERTS_TRIS, (uint32_t)boxes * 36, &v);
-    if (body) { /* a round-shouldered robot: one wheel, a wide body, one eye, an antenna */
-        struct nuvec_s at = b.pos;
-        v = part(v, at, 0.0f, 0.08f, 0.0f, 0.10f, 0.16f, 0.16f, dark);
-        v = part(v, at, 0.0f, 0.22f, 0.0f, 0.20f, 0.12f, 0.14f, dark);
-        v = part(v, at, 0.0f, 0.45f, 0.0f, 0.36f, 0.34f, 0.26f, teal);
-        v = part(v, at, -0.23f, 0.44f, 0.04f, 0.08f, 0.24f, 0.08f, amber);
-        v = part(v, at, 0.23f, 0.44f, 0.04f, 0.08f, 0.24f, 0.08f, amber);
-        v = part(v, at, 0.0f, 0.73f, 0.0f, 0.28f, 0.18f, 0.22f, white);
-        v = part(v, at, 0.0f, 0.73f, 0.115f, 0.10f, 0.10f, 0.02f, dark);
-        v = part(v, at, 0.0f, 0.87f, 0.0f, 0.02f, 0.10f, 0.02f, dark);
-        v = part(v, at, 0.0f, 0.94f, 0.0f, 0.06f, 0.06f, 0.06f, amber);
-    }
-    if (marker) {
-        float yaw = b.yaw;
-        b.yaw = 0.0f;
-        struct nuvec_s at = { (b.place[0] + 0.5f) * BLOCK, (b.place[1] + 0.5f) * BLOCK, (b.place[2] + 0.5f) * BLOCK };
-        v = part(v, at, 0.0f, 0.0f, 0.0f, 0.06f, 0.06f, 0.06f, amber);
-        b.yaw = yaw;
-    }
+    nw_rndr_verts(rs, NW_VERTS_TRIS, (uint32_t)nplain, &v);
+    memcpy(v, plain, (size_t)nplain * sizeof(*v));
 }
 
 void nw_blocks_draw(struct creature_s *c)
@@ -934,7 +1268,9 @@ void nw_blocks_draw(struct creature_s *c)
         b.mtl_plain = material(&spec);
     }
     draw_blocks();
-    draw_plain(!b.first_person && !scripted(c) && c->obj.finished == 0);
+    bool free_to_play = !scripted(c) && c->obj.finished == 0;
+    build_plain(!b.first_person && free_to_play, b.first_person && free_to_play);
+    draw_plain();
 }
 
 void nw_blocks_hud(void)
@@ -943,8 +1279,10 @@ void nw_blocks_hud(void)
         return;
     }
     char text[48];
-    SDL_snprintf(text, sizeof(text), "< %s >", block_names[b.selected]);
-    Text3D(text, 0.0f, -0.82f, 1.0f, 0.4f, 0.4f, 0.4f, 1, 0);
+    static const char *const items[S_BOOM] = { "EMBER BLADE", "SPRING BOW", "BOLTS" };
+    SDL_snprintf(text, sizeof(text), "%s", b.slot < S_BOOM ? items[b.slot] : b.slot == S_SPARKER ? "SPARKER" : block_names[held_block()]);
+    if (b.slot == S_BOOM) SDL_snprintf(text, sizeof(text), "BOOM CRATE");
+    Text3D(text, 0.0f, -0.68f, 1.0f, 0.35f, 0.35f, 0.35f, 1, 0);
     if (b.first_person) {
         Text3D("+", 0.0f, 0.0f, 1.0f, 0.4f, 0.4f, 0.4f, 1, 0);
     }
