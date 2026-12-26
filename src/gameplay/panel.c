@@ -3,7 +3,6 @@
 #include "game/panel.retail.h"
 #include "nu_port.h"
 #include "gameplay/gameplay.h"
-#include "gameplay/blocks.h"
 #include "gameplay/bosshealth.h"
 #include "gameplay/hubcrunch.h"
 #include "gameplay/hubgem.h"
@@ -31,7 +30,6 @@ void DrawPanelDebris(void)
     nw_crunch_prompt();
     nw_hubgem_message();
     nw_vehicle_hints_draw();
-    nw_blocks_hud();
     DrawPanelDebris__retail();
 }
 

@@ -1,7 +1,6 @@
 #include "game/creature.h"
 #include "game/gametypes.h"
 #include "game/camera.retail.h"
-#include "gameplay/blocks.h"
 #include "gameplay/fixes.h"
 #include "gameplay/hubgem.h"
 #include "gameplay/mods.h"
@@ -15,9 +14,6 @@ void InitRails(void)
 
 void MoveGameCamera(struct cammtx_s *GameCamera, struct obj_s *obj)
 {
-    if (nw_blocks_camera(GameCamera)) {
-        return; /* BLOCK BUILD in first person */
-    }
     if (nw_mods_camera(GameCamera)) {
         return; /* the plane flies with the glider's camera */
     }
