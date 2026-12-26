@@ -1,71 +1,8 @@
-434:C/C++: ld.lld: error: undefined symbol: nw_blocks_hud
-435-C/C++: >>> referenced by panel.c:34 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/panel.c:34)
-436-C/C++: >>>               panel.c.o:(DrawPanelDebris) in archive libnuworld_game.a
-437:C/C++: ld.lld: error: undefined symbol: nw_blocks_camera
-438-C/C++: >>> referenced by camera.c:18 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/camera.c:18)
-439-C/C++: >>>               camera.c.o:(MoveGameCamera) in archive libnuworld_game.a
-440:C/C++: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-441-C/C++: ninja: build stopped: subcommand failed.
-442-
-443:> Task :app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld] FAILED
-444-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798314411596.json
-445-
-446-FAILURE: Build failed with an exception.
-447-
-448:* What went wrong:
-449-Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld]'.
-450-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a'
-451-  [0/2] Re-checking globbed directories...
-452-  [1/458] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_opengl3.cpp.o
-453-  [2/458] Building C object CMakeFiles/nuworld_vfs.dir/src/platform/paths.c.o
+15:* What went wrong:
+16-Could not determine the dependencies of task ':mcplayer:compileJava'.
+17-> Could not resolve all dependencies for configuration ':mcplayer:compileClasspath'.
+18-   > Could not resolve project :mcstubs.
+19-     Required by:
+20-         project :mcplayer
 --
-1203:  FAILED: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so 
-1204-  : && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security   -O2 -g -DNDEBUG  -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Xlinker --dependency-file=CMakeFiles/crashwoc-nuworld.dir/link.d -shared -Wl,-soname,libmain.so -o /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o CMakeFiles/crashwoc-nuworld.dir/src/main.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/droptarget.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/gpu.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/log.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/platform.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/gl.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/vu.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/debug.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/help.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/ui.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/wizard.cpp.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_beta_menu_png.c.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_icon_png.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/cheatpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/controlpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/multiplayer.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/profiles.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveexport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveimport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/video.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/backend.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/view.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/input.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/previewsync.c.o CMakeFiles/crashwoc-nuworld.dir/gen/previews_manifest.c.o  libnuworld_frontend.a  libnuworld_gfx.a  libnuworld_imgui.a  libnuworld_port.a  libnuworld_fonts.a  -Xlinker --push-state -Xlinker --whole-archive  libnuworld_game.a  -Xlinker --pop-state  -lGLESv3  -ldl  libnuworld_gfx.a  libnuworld_save.a  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libsm64.so  libnuworld_data.a  libnuworld_port.a  libnuworld_audio.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -latomic -lm && :
-1205:  ld.lld: error: undefined symbol: nw_blocks_hud
-1206-  >>> referenced by panel.c:34 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/panel.c:34)
-1207-  >>>               panel.c.o:(DrawPanelDebris) in archive libnuworld_game.a
-1208-  
-1209:  ld.lld: error: undefined symbol: nw_blocks_camera
-1210-  >>> referenced by camera.c:18 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/camera.c:18)
-1211-  >>>               camera.c.o:(MoveGameCamera) in archive libnuworld_game.a
-1212:  clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-1213-  ninja: build stopped: subcommand failed.
-1214-  
-1215-  C++ build system [build] failed while executing:
-1216-      /usr/local/lib/android/sdk/cmake/3.31.5/bin/ninja \
-1217-        -C \
---
-2013:FAILED: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so 
-2014-: && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security   -O2 -g -DNDEBUG  -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Xlinker --dependency-file=CMakeFiles/crashwoc-nuworld.dir/link.d -shared -Wl,-soname,libmain.so -o /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o CMakeFiles/crashwoc-nuworld.dir/src/main.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/droptarget.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/gpu.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/log.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/platform.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/gl.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/vu.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/debug.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/help.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/ui.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/wizard.cpp.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_beta_menu_png.c.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_icon_png.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/cheatpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/controlpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/multiplayer.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/profiles.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveexport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveimport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/video.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/backend.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/view.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/input.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/previewsync.c.o CMakeFiles/crashwoc-nuworld.dir/gen/previews_manifest.c.o  libnuworld_frontend.a  libnuworld_gfx.a  libnuworld_imgui.a  libnuworld_port.a  libnuworld_fonts.a  -Xlinker --push-state -Xlinker --whole-archive  libnuworld_game.a  -Xlinker --pop-state  -lGLESv3  -ldl  libnuworld_gfx.a  libnuworld_save.a  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libsm64.so  libnuworld_data.a  libnuworld_port.a  libnuworld_audio.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -latomic -lm && :
-2015:ld.lld: error: undefined symbol: nw_blocks_hud
-2016->>> referenced by panel.c:34 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/panel.c:34)
-2017->>>               panel.c.o:(DrawPanelDebris) in archive libnuworld_game.a
-2018-
-2019:ld.lld: error: undefined symbol: nw_blocks_camera
-2020->>> referenced by camera.c:18 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/camera.c:18)
-2021->>>               camera.c.o:(MoveGameCamera) in archive libnuworld_game.a
-2022:clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-2023-ninja: build stopped: subcommand failed.
-2024-
-2025-C++ build system [build] failed while executing:
-2026-    /usr/local/lib/android/sdk/cmake/3.31.5/bin/ninja \
-2027-      -C \
---
-2903:FAILED: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so 
-2904-: && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security   -O2 -g -DNDEBUG  -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Xlinker --dependency-file=CMakeFiles/crashwoc-nuworld.dir/link.d -shared -Wl,-soname,libmain.so -o /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o CMakeFiles/crashwoc-nuworld.dir/src/main.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/droptarget.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/gpu.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/log.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/platform.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/gl.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/vu.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/debug.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/help.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/ui.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/wizard.cpp.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_beta_menu_png.c.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_icon_png.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/cheatpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/controlpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/multiplayer.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/profiles.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveexport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveimport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/video.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/backend.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/view.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/input.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/previewsync.c.o CMakeFiles/crashwoc-nuworld.dir/gen/previews_manifest.c.o  libnuworld_frontend.a  libnuworld_gfx.a  libnuworld_imgui.a  libnuworld_port.a  libnuworld_fonts.a  -Xlinker --push-state -Xlinker --whole-archive  libnuworld_game.a  -Xlinker --pop-state  -lGLESv3  -ldl  libnuworld_gfx.a  libnuworld_save.a  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libsm64.so  libnuworld_data.a  libnuworld_port.a  libnuworld_audio.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -latomic -lm && :
-2905:ld.lld: error: undefined symbol: nw_blocks_hud
-2906->>> referenced by panel.c:34 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/panel.c:34)
-2907->>>               panel.c.o:(DrawPanelDebris) in archive libnuworld_game.a
-2908-
-2909:ld.lld: error: undefined symbol: nw_blocks_camera
-2910->>> referenced by camera.c:18 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/camera.c:18)
-2911->>>               camera.c.o:(MoveGameCamera) in archive libnuworld_game.a
-2912:clang++: error: linker command failed with exit code 1 (use -v to see invocation)
-2913-ninja: build stopped: subcommand failed.
-2914-
-2915-C++ build system [build] failed while executing:
-2916-    /usr/local/lib/android/sdk/cmake/3.31.5/bin/ninja \
-2917-      -C \
---
-2949:BUILD FAILED in 1m 27s
-2950-27 actionable tasks: 27 executed
+362:BUILD FAILED in 36s
