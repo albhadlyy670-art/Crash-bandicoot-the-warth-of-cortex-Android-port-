@@ -1,0 +1,2 @@
+package net.minecraft.util;
+public class AxisAlignedBB { public AxisAlignedBB(double a, double b, double c, double d, double e, double f) { field_72340_a = a; field_72338_b = b; field_72339_c = c; field_72336_d = d; field_72337_e = e; field_72334_f = f; } public boolean func_72326_a(AxisAlignedBB other) { return false; } public final double field_72340_a, field_72338_b, field_72339_c, field_72336_d, field_72337_e, field_72334_f; }
