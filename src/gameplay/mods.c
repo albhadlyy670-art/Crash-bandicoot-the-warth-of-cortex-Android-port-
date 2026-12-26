@@ -98,6 +98,7 @@ static const struct {
     { "nitro_bazooka", "NITRO BAZOOKA" },
     { "mario", "MARIO" },
     { "steve", "MINECRAFT STEVE" },
+    { "mc_player", "MC PLAYER" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -169,6 +170,7 @@ void nw_mods_load(const char *root)
     SDL_free(text);
     /* Both player replacements cannot own the same creature at once. */
     if (nw_mods_on[NW_MOD_STEVE]) nw_mods_on[NW_MOD_MARIO] = false;
+    if (nw_mods_on[NW_MOD_MC_PLAYER]) nw_mods_on[NW_MOD_MARIO] = false; /* one mover at a time */
     nw_mods_apply();
 }
 
@@ -199,7 +201,8 @@ void nw_mods_toggle(int mod)
     }
     nw_mods_on[mod] = !nw_mods_on[mod];
     if (nw_mods_on[mod] && mod == NW_MOD_STEVE) nw_mods_on[NW_MOD_MARIO] = false;
-    if (nw_mods_on[mod] && mod == NW_MOD_MARIO) nw_mods_on[NW_MOD_STEVE] = false;
+    if (nw_mods_on[mod] && mod == NW_MOD_MARIO) nw_mods_on[NW_MOD_STEVE] = nw_mods_on[NW_MOD_MC_PLAYER] = false;
+    if (nw_mods_on[mod] && mod == NW_MOD_MC_PLAYER) nw_mods_on[NW_MOD_MARIO] = false;
     nw_mods_apply();
     nw_mods_save();
     if (mod == NW_MOD_MARIO && nw_mods_on[mod]) {

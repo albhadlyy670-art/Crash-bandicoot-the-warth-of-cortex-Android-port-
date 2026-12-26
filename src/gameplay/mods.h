@@ -19,6 +19,7 @@ typedef enum NwMod {
     NW_MOD_NITRO_BAZOOKA, /* the bazooka's shot flies as green TNT and blasts where it lands */
     NW_MOD_MARIO,         /* SM64's Mario instead of Crash on foot (gameplay/mario.c) */
     NW_MOD_STEVE,         /* Minecraft 1.8.9 Steve in ARCTIC ANTICS (gameplay/steve.c) */
+    NW_MOD_MC_PLAYER,     /* the real 1.8.9 player, from the user's jar, moves Crash (gameplay/mcplayer.c) */
     NW_MODS_COUNT,
 } NwMod;
 
