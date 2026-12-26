@@ -28,8 +28,9 @@ extern struct creature_s *player;
 extern TerrainSetType *CurTerr;
 extern struct cammtx_s GameCam[];
 extern struct cursor_s Cursor;
-extern s32 vtog_blend, warp_level;
-extern f32 tumble_time, tumble_duration;
+extern s32 warp_level, last_hub;
+extern f32 tumble_time, tumble_duration, vtog_time, vtog_duration;
+extern struct obj_s bonus_obj[2], death_obj, gempath_obj; /* the round lifts, not terrain */
 extern struct nuvec_s WallSplList[];
 extern s32 WallSplCount;
 extern struct cratecube_s Crate[];
@@ -59,6 +60,12 @@ extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 #define NW_M_ACT_JUMP 0x03000880u
 #define NW_M_ACT_GROUND_POUND 0x008008A9u
 #define NW_M_ACT_GROUND_POUND_LAND 0x0080023Cu
+#define NW_M_ACT_IDLE 0x0C400201u
+#define NW_M_ACT_FREEFALL 0x0100088Cu
+#define NW_M_ACT_TRIPLE_JUMP 0x01000882u
+#define NW_M_HEALTH 0x0880 /* full: Crash's rules decide death, never SM64's */
+#define NW_M_NO_FLOOR (-10000.0f)
+#define NW_M_PLATFORM_TRIS 256
 
 static struct {
     char *root;
@@ -71,6 +78,10 @@ static struct {
     Uint64 last_ns, log_ns, spent_surf, spent_tick, spent_audio;
     int frames, ticks, reload;
     struct nuvec_s loaded_at;
+    bool puppet; /* retail is moving the player and Mario only follows */
+    bool on_platforms;
+    int ride;    /* the moving platform he stands on, or -1 */
+    struct nuvec_s ride_at;
     uint8_t a, b, z; /* held since the last tick */
     struct SM64MarioState state;
     float pos[NW_M_VERTS * 3], nrm[NW_M_VERTS * 3], col[NW_M_VERTS * 3], uv[NW_M_VERTS * 2];
@@ -79,10 +90,17 @@ static struct {
     uint8_t atlas[NW_M_ATLAS_W * SM64_TEXTURE_HEIGHT * 4];
     struct numtl_s *mtl_colour, *mtl_decal;
     SDL_AudioStream *audio;
-} m = { .id = -1 };
+} m = { .id = -1, .ride = -1 };
 
 static struct SM64Surface nw_m_surf[NW_M_SURFACES];
 static int nw_m_nsurf;
+
+/* The tops of the platforms among them, to know which one he stands on. */
+static struct {
+    int id;
+    struct nuvec_s v[3];
+} nw_m_plat[NW_M_PLATFORM_TRIS];
+static int nw_m_nplat;
 
 /* --- the ROM ---------------------------------------------------------------------------------- */
 
@@ -225,30 +243,70 @@ static void nw_m_tri(struct nuvec_s a, struct nuvec_s b, struct nuvec_s c, struc
     }
 }
 
-static void nw_m_situ(const TerrainSituType *situ, struct nuvec_s at)
+/* v turned by a platform's matrix, without its translation. */
+static struct nuvec_s nw_m_rotate(struct nuvec_s v, const struct numtx_s *r)
 {
-    if (situ->type == -1 || !situ->model || at.x + NW_M_REACH < situ->min.x || at.x - NW_M_REACH > situ->max.x ||
-        at.z + NW_M_REACH < situ->min.z || at.z - NW_M_REACH > situ->max.z) {
+    return (struct nuvec_s){ v.x * r->_00 + v.y * r->_10 + v.z * r->_20, v.x * r->_01 + v.y * r->_11 + v.z * r->_21,
+                             v.x * r->_02 + v.y * r->_12 + v.z * r->_22 };
+}
+
+/* plat: the platform's number, or -1 for the fixed level. A platform's bounds are relative to its
+   Location, which moves with it; the level's are in the world. */
+static void nw_m_situ(const TerrainSituType *situ, struct nuvec_s at, int plat)
+{
+    if (situ->type == -1 || !situ->model) {
         return;
     }
     float x = at.x - situ->Location.x, z = at.z - situ->Location.z;
+    const struct numtx_s *turn = NULL;
+    if (plat >= 0 && CurTerr->platdata[plat].status.bit.rotate) {
+        turn = CurTerr->platdata[plat].curmtx;
+    }
+    if (!turn) {
+        float cx = plat < 0 ? at.x : x, cz = plat < 0 ? at.z : z;
+        if (cx + NW_M_REACH < situ->min.x || cx - NW_M_REACH > situ->max.x || cz + NW_M_REACH < situ->min.z ||
+            cz - NW_M_REACH > situ->max.z) {
+            return;
+        }
+    } else if (fabsf(x) > NW_M_REACH + 8.0f || fabsf(z) > NW_M_REACH + 8.0f) {
+        return;
+    }
     const TerrainGroupType *g = (const TerrainGroupType *)situ->model;
     while (g->start >= 0) {
         const tertype *ter = (const tertype *)(g + 1);
         for (int i = 0; i < g->count; i++, ter++) {
-            if (ter->info[1] != 0 || x + NW_M_REACH < ter->minx || x - NW_M_REACH > ter->maxx ||
-                z + NW_M_REACH < ter->minz || z - NW_M_REACH > ter->maxz) {
+            if (ter->info[1] != 0 || (!turn && (x + NW_M_REACH < ter->minx || x - NW_M_REACH > ter->maxx ||
+                                                z + NW_M_REACH < ter->minz || z - NW_M_REACH > ter->maxz))) {
                 continue;
             }
-            struct nuvec_s p[4];
+            struct nuvec_s p[4], n0 = ter->norm[0], n1 = ter->norm[1];
+            bool quad = n1.y < 65535.0f;
             for (int k = 0; k < 4; k++) {
-                p[k].x = ter->pnts[k].x + situ->Location.x;
-                p[k].y = ter->pnts[k].y + situ->Location.y;
-                p[k].z = ter->pnts[k].z + situ->Location.z;
+                p[k] = turn ? nw_m_rotate(ter->pnts[k], turn) : ter->pnts[k];
+                p[k].x += situ->Location.x;
+                p[k].y += situ->Location.y;
+                p[k].z += situ->Location.z;
             }
-            nw_m_tri(p[0], p[1], p[2], ter->norm[0]);
-            if (ter->norm[1].y < 65535.0f) {
-                nw_m_tri(p[3], p[2], p[1], ter->norm[1]); /* a quad */
+            if (turn) {
+                n0 = nw_m_rotate(n0, turn);
+                if (quad) n1 = nw_m_rotate(n1, turn);
+            }
+            nw_m_tri(p[0], p[1], p[2], n0);
+            if (quad) {
+                nw_m_tri(p[3], p[2], p[1], n1);
+            }
+            if (plat >= 0) {
+                m.on_platforms = true;
+                if (n0.y > 0.7f && nw_m_nplat < NW_M_PLATFORM_TRIS) {
+                    nw_m_plat[nw_m_nplat].id = plat;
+                    memcpy(nw_m_plat[nw_m_nplat++].v, p, sizeof(nw_m_plat[0].v));
+                }
+                if (quad && n1.y > 0.7f && nw_m_nplat < NW_M_PLATFORM_TRIS) {
+                    nw_m_plat[nw_m_nplat].id = plat;
+                    nw_m_plat[nw_m_nplat].v[0] = p[3];
+                    nw_m_plat[nw_m_nplat].v[1] = p[2];
+                    nw_m_plat[nw_m_nplat++].v[2] = p[1];
+                }
             }
         }
         g = (const TerrainGroupType *)ter;
@@ -261,6 +319,26 @@ static void nw_m_wall(struct nuvec_s a, struct nuvec_s b, float y0, float y1, st
     struct nuvec_s a0 = { a.x, y0, a.z }, b0 = { b.x, y0, b.z }, a1 = { a.x, y1, a.z }, b1 = { b.x, y1, b.z };
     nw_m_tri(a0, b0, b1, out);
     nw_m_tri(a0, b1, a1, out);
+}
+
+/* A round lift (bonus, death route, gem path): an eight-sided drum, so retail's own cylinder test
+   sees him land on it and carries him off. */
+static void nw_m_lift(const struct obj_s *o, struct nuvec_s at)
+{
+    float r = o->RADIUS;
+    if (r <= 0.0f || fabsf(o->pos.x - at.x) > NW_M_REACH + r || fabsf(o->pos.z - at.z) > NW_M_REACH + r) {
+        return;
+    }
+    float y0 = o->pos.y + o->bot * o->SCALE, y1 = o->pos.y + o->top * o->SCALE;
+    struct nuvec_s top = { o->pos.x, y1, o->pos.z }, up = { 0.0f, 1.0f, 0.0f };
+    for (int i = 0; i < 8; i++) {
+        float a = (float)i * 0.785398f, b = (float)(i + 1) * 0.785398f;
+        struct nuvec_s p = { o->pos.x + cosf(a) * r, y1, o->pos.z + sinf(a) * r };
+        struct nuvec_s q = { o->pos.x + cosf(b) * r, y1, o->pos.z + sinf(b) * r };
+        struct nuvec_s out = { (p.x + q.x) * 0.5f - o->pos.x, 0.0f, (p.z + q.z) * 0.5f - o->pos.z };
+        nw_m_tri(top, p, q, up);
+        nw_m_wall(p, q, y0, y1, out);
+    }
 }
 
 static void nw_m_crates(struct nuvec_s at)
@@ -300,17 +378,37 @@ static void nw_m_crates(struct nuvec_s at)
 static void nw_m_surfaces(struct nuvec_s at)
 {
     nw_m_nsurf = 0;
+    nw_m_nplat = 0;
+    m.on_platforms = false;
+    /* A floor far below, first so a full list cannot drop it: libsm64 crashes with none under him.
+       Falling that far is a death. */
+    float y = at.y - 30.0f;
+    struct nuvec_s up = { 0.0f, 1.0f, 0.0f };
+    struct nuvec_s f0 = { at.x - 80, y, at.z - 80 }, f1 = { at.x + 80, y, at.z - 80 }, f2 = { at.x + 80, y, at.z + 80 },
+                   f3 = { at.x - 80, y, at.z + 80 };
+    nw_m_tri(f0, f1, f2, up);
+    nw_m_tri(f0, f2, f3, up);
     if (CurTerr) {
-        for (int g = 0; g <= 256; g++) { /* the level's groups, then 256: moving platforms */
-            if (g >= CurTerr->terrgroupcnt && g != 256) {
-                continue;
+        /* The moving platforms, then the level's groups. */
+        const TerrainGroupType *grp = &CurTerr->terrgroup[256];
+        for (int i = 0; i < grp->count; i++) {
+            const TerrainSituType *situ = &CurTerr->terr[CurTerr->terrlist[grp->start + i]];
+            int id = situ->info;
+            if (id >= 0 && id < 128 && CurTerr->platdata[id].curmtx) {
+                nw_m_situ(situ, at, id);
             }
-            const TerrainGroupType *grp = &CurTerr->terrgroup[g];
+        }
+        for (int g = 0; g < CurTerr->terrgroupcnt && g < 256; g++) {
+            grp = &CurTerr->terrgroup[g];
             for (int i = 0; i < grp->count; i++) {
-                nw_m_situ(&CurTerr->terr[CurTerr->terrlist[grp->start + i]], at);
+                nw_m_situ(&CurTerr->terr[CurTerr->terrlist[grp->start + i]], at, -1);
             }
         }
     }
+    nw_m_lift(&bonus_obj[0], at);
+    nw_m_lift(&bonus_obj[1], at);
+    nw_m_lift(&death_obj, at);
+    nw_m_lift(&gempath_obj, at);
     nw_m_crates(at);
     /* The level's invisible wall splines, which retail gathered round the player. */
     for (int i = 0; i + 1 < WallSplCount; i += 2) {
@@ -318,16 +416,61 @@ static void nw_m_surfaces(struct nuvec_s at)
         struct nuvec_s out = { b.z - a.z, 0.0f, a.x - b.x };
         nw_m_wall(a, b, at.y - 8.0f, at.y + 20.0f, out);
     }
-    /* A floor far below, so libsm64 always has one; a fall that far is a death. */
-    float y = at.y - 30.0f;
-    struct nuvec_s up = { 0.0f, 1.0f, 0.0f };
-    struct nuvec_s f0 = { at.x - 30, y, at.z - 30 }, f1 = { at.x + 30, y, at.z - 30 }, f2 = { at.x + 30, y, at.z + 30 },
-                   f3 = { at.x - 30, y, at.z + 30 };
-    nw_m_tri(f0, f1, f2, up);
-    nw_m_tri(f0, f2, f3, up);
     sm64_static_surfaces_load(nw_m_surf, (uint32_t)nw_m_nsurf);
     m.loaded_at = at;
-    m.reload = NW_M_RELOAD_TICKS;
+    m.reload = m.on_platforms ? 1 : NW_M_RELOAD_TICKS;
+}
+
+/* The platform whose top is under these feet, or -1. */
+static int nw_m_platform_under(struct nuvec_s f)
+{
+    for (int i = 0; i < nw_m_nplat; i++) {
+        const struct nuvec_s *v = nw_m_plat[i].v;
+        float d = (v[1].z - v[2].z) * (v[0].x - v[2].x) + (v[2].x - v[1].x) * (v[0].z - v[2].z);
+        if (fabsf(d) < 0.000001f) {
+            continue;
+        }
+        float a = ((v[1].z - v[2].z) * (f.x - v[2].x) + (v[2].x - v[1].x) * (f.z - v[2].z)) / d;
+        float b = ((v[2].z - v[0].z) * (f.x - v[2].x) + (v[0].x - v[2].x) * (f.z - v[2].z)) / d;
+        float c = 1.0f - a - b;
+        if (a >= -0.05f && b >= -0.05f && c >= -0.05f &&
+            fabsf(a * v[0].y + b * v[1].y + c * v[2].y - f.y) < 0.2f) {
+            return nw_m_plat[i].id;
+        }
+    }
+    return -1;
+}
+
+static struct nuvec_s nw_m_platform_at(int id)
+{
+    const struct numtx_s *mtx = CurTerr->platdata[id].curmtx;
+    return (struct nuvec_s){ mtx->_30, mtx->_31, mtx->_32 };
+}
+
+/* Move him by what the platform under him has moved since the last frame. */
+static void nw_m_ride(void)
+{
+    if (m.ride < 0 || !CurTerr || !CurTerr->platdata[m.ride].curmtx) {
+        m.ride = -1;
+        return;
+    }
+    struct nuvec_s now = nw_m_platform_at(m.ride);
+    struct nuvec_s d = { now.x - m.ride_at.x, now.y - m.ride_at.y, now.z - m.ride_at.z };
+    m.ride_at = now;
+    float sq = d.x * d.x + d.y * d.y + d.z * d.z;
+    if (sq == 0.0f || sq > 4.0f) {
+        return;
+    }
+    m.state.position[0] += d.x * NW_M_SCALE;
+    m.state.position[1] += d.y * NW_M_SCALE;
+    m.state.position[2] += d.z * NW_M_SCALE * NW_M_MIRROR;
+    sm64_set_mario_position(m.id, m.state.position[0], m.state.position[1], m.state.position[2]);
+    for (int i = 0; i < m.tris * 3; i++) {
+        m.cur[i * 3] += d.x, m.cur[i * 3 + 1] += d.y, m.cur[i * 3 + 2] += d.z;
+        m.prev[i * 3] += d.x, m.prev[i * 3 + 1] += d.y, m.prev[i * 3 + 2] += d.z;
+    }
+    m.ground_y += d.y;
+    m.reload = 0;
 }
 
 /* --- the player ------------------------------------------------------------------------------- */
@@ -346,13 +489,16 @@ static void nw_m_delete(void)
         m.id = -1;
     }
     m.tris = 0;
+    m.ride = -1;
+    m.puppet = false;
 }
 
-/* Retail's scripted moves: the end of a level, the Warp Room's tumble and warp, a vehicle change. */
+/* Retail is moving the player: the end of a level, the Warp Room's tumble and warp, a lift, leaving
+   a vehicle. Mario follows. */
 static bool nw_m_scripted(const struct creature_s *c)
 {
-    return c->obj.dead != 0 || c->obj.finished != 0 || vtog_blend != 0 ||
-           (Level == NW_M_WARP_ROOM && (tumble_time < tumble_duration || warp_level != -1));
+    return c->obj.finished != 0 || c->obj.transporting != 0 || vtog_time < vtog_duration ||
+           (Level == NW_M_WARP_ROOM && ((tumble_time < tumble_duration && last_hub != -1) || warp_level != -1));
 }
 
 /* A menu holds the game still: Mario stays as he is. */
@@ -364,13 +510,13 @@ static bool nw_m_held(void)
 
 bool nw_mario_active(const struct creature_s *c)
 {
-    return m.id >= 0 && m.level == Level && nw_m_wanted(c) && !nw_m_scripted(c);
+    return m.id >= 0 && m.level == Level && nw_m_wanted(c) && !c->obj.dead;
 }
 
 struct nupad_s *nw_mario_pad(struct creature_s *c, struct nupad_s *pad)
 {
     static struct nupad_s quiet; /* the sticks stay, so retail still works out pad_dx and pad_dz */
-    if (!pad || !nw_mario_active(c)) {
+    if (!pad || !nw_mario_active(c) || nw_m_scripted(c)) {
         return pad;
     }
     quiet = *pad;
@@ -382,10 +528,14 @@ static bool nw_m_create(struct creature_s *c, struct nuvec_s feet)
 {
     m.origin = feet;
     m.level = Level;
+    m.state = (struct SM64MarioState){ 0 };
     nw_m_surfaces(feet);
     m.id = sm64_mario_create(0.0f, 0.2f * NW_M_SCALE, 0.0f);
     m.ground_y = feet.y;
     m.acc = NW_M_TICK;
+    if (m.id >= 0) {
+        m.state.position[1] = 0.2f * NW_M_SCALE;
+    }
     m.tris = 0;
     m.last_pos = c->obj.pos;
     m.last_ns = SDL_GetTicksNS();
@@ -403,6 +553,7 @@ static void nw_m_tick(struct creature_s *c)
         fabsf(m.state.position[2]) > 6000.0f) {
         m.origin = at;
         sm64_set_mario_position(m.id, 0.0f, 0.0f, 0.0f);
+        m.state.position[0] = m.state.position[1] = m.state.position[2] = 0.0f;
         m.reload = 0;
     }
     float mx = at.x - m.loaded_at.x, my = at.y - m.loaded_at.y, mz = at.z - m.loaded_at.z;
@@ -428,14 +579,41 @@ static void nw_m_tick(struct creature_s *c)
     in.buttonA = m.a, in.buttonB = m.b, in.buttonZ = m.z;
     m.a = m.b = m.z = 0;
 
+    struct nuvec_s follow = { c->obj.pos.x, c->obj.pos.y + c->obj.bot * c->obj.SCALE, c->obj.pos.z };
+    if (m.puppet) { /* stand where retail has the player, facing its way */
+        struct nuvec_s p = nw_m_to_sm(follow);
+        float hdg = (float)c->obj.hdg * 0.00009587380f;
+        sm64_set_mario_position(m.id, p.x, p.y, p.z);
+        sm64_set_mario_velocity(m.id, 0.0f, 0.0f, 0.0f);
+        sm64_set_mario_faceangle(m.id, atan2f(sinf(hdg), cosf(hdg) * NW_M_MIRROR));
+        in = (struct SM64MarioInputs){ .camLookZ = 1.0f };
+        m.state.position[0] = p.x, m.state.position[1] = p.y, m.state.position[2] = p.z;
+    }
+    /* libsm64 has no answer to empty space under him: look first. */
+    float px = m.state.position[0], py = m.state.position[1] + 10.0f, pz = m.state.position[2];
+    if (sm64_surface_find_floor_height(px, py, pz) < NW_M_NO_FLOOR) {
+        nw_m_surfaces(nw_m_to_world(px, py, pz));
+        if (sm64_surface_find_floor_height(px, py, pz) < NW_M_NO_FLOOR) {
+            nw_m_delete(); /* made again next frame */
+            return;
+        }
+    }
+    sm64_set_mario_health(m.id, NW_M_HEALTH);
+
     memcpy(m.prev, m.cur, sizeof(m.cur));
     int old_tris = m.tris;
     sm64_mario_tick(m.id, &in, &m.state, &out);
     m.spent_tick += SDL_GetTicksNS() - t1;
     m.ticks++;
     m.tris = out.numTrianglesUsed;
+    struct nuvec_s off = { 0.0f, 0.0f, 0.0f };
+    if (m.puppet) { /* whatever the tick did, draw him where the player is */
+        struct nuvec_s w = nw_m_to_world(m.state.position[0], m.state.position[1], m.state.position[2]);
+        off = (struct nuvec_s){ follow.x - w.x, follow.y - w.y, follow.z - w.z };
+    }
     for (int i = 0; i < m.tris * 3; i++) {
         struct nuvec_s w = nw_m_to_world(m.pos[i * 3], m.pos[i * 3 + 1], m.pos[i * 3 + 2]);
+        w.x += off.x, w.y += off.y, w.z += off.z;
         m.cur[i * 3] = w.x, m.cur[i * 3 + 1] = w.y, m.cur[i * 3 + 2] = w.z;
     }
     if (m.tris != old_tris) {
@@ -495,8 +673,8 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     if (!c || c != player) {
         return;
     }
-    if (!nw_m_wanted(c) || nw_m_scripted(c)) {
-        nw_m_delete(); /* retail is in charge, with Crash on screen; Mario comes back after */
+    if (!nw_m_wanted(c) || c->obj.dead) {
+        nw_m_delete(); /* a vehicle, or a death: retail's to show; Mario comes back after */
         return;
     }
     if (m.id >= 0 && m.level != Level) {
@@ -521,7 +699,23 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
         return;
     }
 
-    u32 hold = pad && !c->freeze ? pad->paddata : 0;
+    bool scripted = nw_m_scripted(c);
+    if (scripted != m.puppet) {
+        m.puppet = scripted;
+        m.ride = -1;
+        bool flip = c->obj.finished != 0 || (Level == NW_M_WARP_ROOM && tumble_time < tumble_duration);
+        sm64_set_mario_action(m.id, !scripted ? NW_M_ACT_FREEFALL : flip ? NW_M_ACT_TRIPLE_JUMP : NW_M_ACT_IDLE);
+        if (!scripted) { /* carry on from exactly where retail left the player */
+            struct nuvec_s p = nw_m_to_sm(feet);
+            sm64_set_mario_position(m.id, p.x, p.y, p.z);
+            sm64_set_mario_velocity(m.id, 0.0f, 0.0f, 0.0f);
+            m.state.position[0] = p.x, m.state.position[1] = p.y, m.state.position[2] = p.z;
+            m.reload = 0;
+        }
+    }
+    nw_m_ride();
+
+    u32 hold = pad && !c->freeze && !scripted ? pad->paddata : 0;
     m.a |= (hold & 0x40u) != 0;          /* cross: jump */
     m.b |= (hold & 0x80u) != 0;          /* square: punch, kick, dive */
     m.z |= (hold & (0x20u | 0x08u)) != 0; /* circle or R1: crouch, ground pound, long jump */
@@ -534,9 +728,16 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     for (int n = 0; n < NW_M_MAX_TICKS && m.acc >= NW_M_TICK; n++) {
         m.acc -= NW_M_TICK;
         nw_m_tick(c);
+        if (m.id < 0) {
+            return;
+        }
     }
     m.acc = SDL_min(m.acc, NW_M_TICK); /* time it could not keep up with is dropped */
 
+    if (m.puppet) { /* retail keeps the player; only remember where it is */
+        m.last_pos = c->obj.pos;
+        m.ground_y = c->obj.pos.y + c->obj.bot * c->obj.SCALE;
+    } else {
     feet = nw_m_to_world(m.state.position[0], m.state.position[1], m.state.position[2]);
     bool air = (m.state.action & NW_M_ACT_AIR) != 0;
     if (!air) {
@@ -554,6 +755,17 @@ void nw_mario_move(struct creature_s *c, struct nupad_s *pad)
     if (m.ground_y - feet.y > 15.0f) {
         KillPlayer(&c->obj, 1);
         m.ground_y = feet.y;
+    }
+
+    /* Standing on a platform: tell it, as retail's collision would, and ride it. */
+    int under = air ? -1 : nw_m_platform_under(feet);
+    if (under >= 0) {
+        CurTerr->platdata[under].status.bit.hit = 1;
+        if (under != m.ride) {
+            m.ride_at = nw_m_platform_at(under);
+        }
+    }
+    m.ride = under;
     }
 
     if (m.audio) {
@@ -628,7 +840,8 @@ static void nw_m_pass(struct numtl_s *mtl, bool decal, float t)
 void nw_mario_draw(struct creature_s *c)
 {
     static uint8_t white[8 * 8 * 4];
-    if (!nw_mario_active(c) || !m.tris) {
+    if (!nw_mario_active(c) || !m.tris || c->obj.invisible || c->obj.finished != 0 ||
+        (Level == NW_M_WARP_ROOM && warp_level != -1)) {
         return;
     }
     if (!m.mtl_colour) {
