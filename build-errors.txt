@@ -1,0 +1,48 @@
+141:C/C++: CMake Error at cmake/decomp.cmake:172 (include):
+142-C/C++:   include could not find requested file:
+143-C/C++:     /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/cmake/libsm64.cmake
+144-C/C++: Call Stack (most recent call first):
+145-C/C++:   CMakeLists.txt:497 (include)
+146-
+147:> Task :app:configureCMakeRelWithDebInfo[arm64-v8a] FAILED
+148-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798277612246.json
+149-
+150-FAILURE: Build failed with an exception.
+151-
+152:* What went wrong:
+153-Execution failed for task ':app:configureCMakeRelWithDebInfo[arm64-v8a]'.
+154-> [CXX1429] error when building with cmake using /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/CMakeLists.txt: -- The C compiler identification is Clang 18.0.3
+155-  -- The CXX compiler identification is Clang 18.0.3
+156-  -- Detecting C compiler ABI info
+157-  -- Detecting C compiler ABI info - done
+--
+323:  CMake Error at cmake/decomp.cmake:172 (include):
+324-    include could not find requested file:
+325-  
+326-      /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/cmake/libsm64.cmake
+327-  Call Stack (most recent call first):
+328-    CMakeLists.txt:497 (include) : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+--
+497:  CMake Error at cmake/decomp.cmake:172 (include):
+498-    include could not find requested file:
+499-  
+500-      /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/cmake/libsm64.cmake
+501-  Call Stack (most recent call first):
+502-    CMakeLists.txt:497 (include)
+--
+863:CMake Error at cmake/decomp.cmake:172 (include):
+864-  include could not find requested file:
+865-
+866-    /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/cmake/libsm64.cmake
+867-Call Stack (most recent call first):
+868-  CMakeLists.txt:497 (include) : com.android.ide.common.process.ProcessException: -- The C compiler identification is Clang 18.0.3
+--
+1037:CMake Error at cmake/decomp.cmake:172 (include):
+1038-  include could not find requested file:
+1039-
+1040-    /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/cmake/libsm64.cmake
+1041-Call Stack (most recent call first):
+1042-  CMakeLists.txt:497 (include)
+--
+1327:BUILD FAILED in 47s
+1328-22 actionable tasks: 22 executed
