@@ -1,0 +1,4 @@
+/* Names and signatures only, to compile mcplayer against. None of this goes in the APK: on the phone
+   the real classes come from the player's own 1.8.9.jar. */
+plugins { id "java-library" }
+java { sourceCompatibility = JavaVersion.VERSION_1_8; targetCompatibility = JavaVersion.VERSION_1_8 }
