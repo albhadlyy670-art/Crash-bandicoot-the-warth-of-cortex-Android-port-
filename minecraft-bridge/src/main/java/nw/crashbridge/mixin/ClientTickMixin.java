@@ -10,9 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(MinecraftClient.class)
 public class ClientTickMixin {
     @Inject(method = "tick", at = @At("HEAD"))
-    private void crashbridge$count(CallbackInfo info) {
-        // Keep the game from opening the pause menu when another app is in front.
-        ((MinecraftClient) (Object) this).options.pauseOnLostFocus = false;
-        CrashBridge.TICKS.incrementAndGet();
+    private void crashbridge$tick(CallbackInfo info) {
+        CrashBridge.tick((MinecraftClient) (Object) this);
     }
 }
