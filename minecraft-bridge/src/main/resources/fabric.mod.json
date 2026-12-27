@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "crashbridge",
+  "version": "0.1.0",
+  "name": "Crash Bridge (background test)",
+  "environment": "client",
+  "entrypoints": { "client": ["nw.crashbridge.CrashBridge"] },
+  "mixins": ["crashbridge.mixins.json"],
+  "depends": { "fabricloader": ">=0.14.0", "minecraft": "1.14.4" }
+}
