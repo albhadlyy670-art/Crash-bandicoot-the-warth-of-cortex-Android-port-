@@ -98,6 +98,8 @@ public class GameActivity extends SDLActivity {
         return mc().tick(forward, yaw, jump, sprint, sneak, out);
     }
 
+    public boolean mcAct(int slot, boolean use, float[] out) { return mc().act(slot, use, out); }
+
     private void saveReports() {
         if (Build.VERSION.SDK_INT < 29) return; // MediaStore Downloads needs Android 10
         long now = System.currentTimeMillis();

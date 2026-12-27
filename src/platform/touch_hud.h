@@ -9,6 +9,8 @@ typedef struct NwHotbar {
     int selected;
     int tap;                    /* slot touched + 1, 0 none */
     int count[NW_HOTBAR_SLOTS]; /* a number on the slot, 0 none */
+    int health;                 /* 0 to 20, drawn as ten hearts over the bar */
+    int no_look;                /* the bar without the camera stick */
     unsigned char rgb[NW_HOTBAR_SLOTS][3]; /* a block slot's colour */
 } NwHotbar;
 

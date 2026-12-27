@@ -10,5 +10,7 @@ void nw_android_mc_status(char *out, int size);
 void nw_android_mc_surfaces(const float *triangles, int count); /* nine floats each, in blocks */
 void nw_android_mc_place(float x, float y, float z);
 bool nw_android_mc_tick(float forward, float yaw, bool jump, bool sprint, bool sneak, float out[4]);
+/* The item in `slot` of the bar, held or not. out as McPlayer.act writes it. */
+bool nw_android_mc_act(int slot, bool use, float *out, int size);
 
 #endif

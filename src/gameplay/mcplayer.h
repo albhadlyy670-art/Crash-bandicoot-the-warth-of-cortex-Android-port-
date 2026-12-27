@@ -10,6 +10,8 @@ struct nupad_s;
 /* The pad retail's MovePlayer should see: its buttons are the mod's while it moves him. */
 struct nupad_s *nw_mcp_pad(struct creature_s *c, struct nupad_s *pad);
 void nw_mcp_move(struct creature_s *c, struct nupad_s *pad);
+void nw_mcp_draw(struct creature_s *c);
 void nw_mcp_hud(void);
+void nw_mcp_release(void);
 
 #endif

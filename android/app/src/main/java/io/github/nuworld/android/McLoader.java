@@ -36,7 +36,7 @@ final class McLoader {
     private final File home, libraries;
     private volatile int state = IDLE;
     private volatile String status = "OFF";
-    private Method surfaces, place, tick;
+    private Method surfaces, place, tick, act;
 
     McLoader(Activity activity) {
         this.activity = activity;
@@ -144,6 +144,7 @@ final class McLoader {
         place = player.getMethod("place", Double.class, Double.class, Double.class);
         tick = player.getMethod("tick", Float.class, Float.class, Boolean.class, Boolean.class, Boolean.class,
                 float[].class);
+        act = player.getMethod("act", Integer.class, Boolean.class, float[].class);
         Log.i(TAG, "self test: " + test);
         status = test;
         state = READY;
@@ -225,4 +226,6 @@ final class McLoader {
     boolean tick(float forward, float yaw, boolean jump, boolean sprint, boolean sneak, float[] out) {
         return call(tick, forward, yaw, jump, sprint, sneak, out);
     }
+
+    boolean act(int slot, boolean use, float[] out) { return call(act, slot, use, out); }
 }

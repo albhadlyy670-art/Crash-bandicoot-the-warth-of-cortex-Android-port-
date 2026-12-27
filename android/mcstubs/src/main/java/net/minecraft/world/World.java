@@ -14,4 +14,13 @@ public abstract class World {
     protected abstract IChunkProvider func_72970_h();
     protected abstract int func_152379_p();
     public List<AxisAlignedBB> func_72945_a(Entity entity, AxisAlignedBB area) { return null; }
+    public final List<Entity> field_72996_f = null;
+    public boolean func_175656_a(net.minecraft.util.BlockPos pos, net.minecraft.block.state.IBlockState state) { return false; }
+    public net.minecraft.block.state.IBlockState func_180495_p(net.minecraft.util.BlockPos pos) { return null; }
+    public boolean func_175698_g(net.minecraft.util.BlockPos pos) { return false; }
+    public boolean func_72838_d(Entity entity) { return false; }
+    public void func_72866_a(Entity entity, boolean force) {}
+    public net.minecraft.world.chunk.Chunk func_72964_e(int x, int z) { return null; }
+    public Explosion func_72885_a(Entity by, double x, double y, double z, float size, boolean fire, boolean smoke) { return null; }
+    public EnumDifficulty func_175659_aa() { return null; }
 }

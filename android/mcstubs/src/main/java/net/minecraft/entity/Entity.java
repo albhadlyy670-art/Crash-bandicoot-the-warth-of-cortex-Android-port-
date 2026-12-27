@@ -7,4 +7,9 @@ public abstract class Entity {
     public void func_70031_b(boolean sprinting) {}
     public void func_70095_a(boolean sneaking) {}
     public void func_70071_h_() {}
+    public boolean field_70128_L;
+    public float field_70143_R;
+    public int func_145782_y() { return 0; }
+    public void func_180430_e(float distance, float multiplier) {}
+    protected void func_180433_a(double y, boolean onGround, net.minecraft.block.Block block, net.minecraft.util.BlockPos pos) {}
 }

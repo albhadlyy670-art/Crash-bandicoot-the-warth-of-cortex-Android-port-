@@ -80,6 +80,7 @@ void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
         nw_mods_draw();
         nw_mario_draw(c);
         nw_steve_draw(c);
+        nw_mcp_draw(c);
         nw_mcp_hud();
         nw_crunch_draw();
         nw_hitboxes_draw();

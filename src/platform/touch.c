@@ -127,7 +127,7 @@ static int hit(float fx, float fy, int w, int h)
         }
     }
     for (int i = 0; i < NCTL; i++) {
-        if (ctl[i].kind == K_RSTICK && !editing && nw_hotbar.visible <= 0) continue;
+        if (ctl[i].kind == K_RSTICK && !editing && (nw_hotbar.visible <= 0 || nw_hotbar.no_look)) continue;
         if (inside(&ctl[i], fx, fy, w, h, ctl[i].kind == K_STICK || ctl[i].kind == K_RSTICK ? 1.3f : 1.0f)) return i;
     }
     return -1;
@@ -475,6 +475,20 @@ static void draw_bar(int w, int h)
             digit(cx + size * 0.28f, cy + size * 0.12f, s, n % 10);
         }
     }
+    /* Ten hearts, two points each. */
+    static const char *const heart[5] = { ".#.#.", "#####", "#####", ".###.", "..#.." };
+    float dot = size * 0.07f;
+    for (int i = 0; i < 10; i++) {
+        float left = x + i * dot * 6.0f, top = y - dot * 7.0f;
+        for (int py = 0; py < 5; py++) {
+            for (int px = 0; px < 5; px++) {
+                if (heart[py][px] != '#') continue;
+                bool full = nw_hotbar.health >= i * 2 + 2 || (nw_hotbar.health == i * 2 + 1 && px < 3);
+                cur[0] = full ? 230 : 60, cur[1] = full ? 40 : 40, cur[2] = full ? 60 : 45, cur[3] = 255;
+                quad(left + px * dot, top + py * dot, dot * 0.5f, dot * 0.5f);
+            }
+        }
+    }
 }
 
 void nw_touch_draw(SDL_Window *window)
@@ -487,7 +501,7 @@ void nw_touch_draw(SDL_Window *window)
         const Ctl *c = &ctl[i];
         float cx = c->x * w, cy = c->y * h;
         float r = c->r * (c->kind == K_STICK || c->kind == K_RSTICK ? 1.0f : 0.8f) * h;
-        if (c->kind == K_RSTICK && !editing && nw_hotbar.visible <= 0) continue;
+        if (c->kind == K_RSTICK && !editing && (nw_hotbar.visible <= 0 || nw_hotbar.no_look)) continue;
         colour(c->c);
         if (c->kind == K_STICK) {
             float len = SDL_sqrtf(stick_x * stick_x + stick_y * stick_y), fit = len > 1.0f ? 1.0f / len : 1.0f;

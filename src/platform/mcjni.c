@@ -121,3 +121,21 @@ bool nw_android_mc_tick(float forward, float yaw, bool jump, bool sprint, bool s
     }
     return finish(&c) && ok;
 }
+
+bool nw_android_mc_act(int slot, bool use, float *out, int size)
+{
+    Call c;
+    if (!begin(&c, "mcAct", "(IZ[F)Z")) {
+        return false;
+    }
+    bool ok = false;
+    jfloatArray array = (*c.env)->NewFloatArray(c.env, size);
+    if (array) {
+        ok = (*c.env)->CallBooleanMethod(c.env, c.activity, c.method, (jint)slot, (int)use, array);
+        if (ok && !(*c.env)->ExceptionCheck(c.env)) {
+            (*c.env)->GetFloatArrayRegion(c.env, array, 0, size, out);
+        }
+        (*c.env)->DeleteLocalRef(c.env, array);
+    }
+    return finish(&c) && ok;
+}
