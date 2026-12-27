@@ -1,8 +1,6 @@
 /* The port's own gameplay mods: mods.toml beside settings.toml, and the screen in the title menu. */
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
-#include "gameplay/mcplayer.h"
-#include "gameplay/steve.h"
 
 #include <SDL3/SDL.h>
 
@@ -98,8 +96,7 @@ static const struct {
     { "atlas", "ATLASPHERE" },
     { "nitro_bazooka", "NITRO BAZOOKA" },
     { "mario", "MARIO" },
-    { "steve", "MINECRAFT STEVE" },
-    { "mc_player", "MC PLAYER" },
+    { "peach_castle", "PEACH CASTLE" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -169,9 +166,6 @@ void nw_mods_load(const char *root)
         line = next;
     }
     SDL_free(text);
-    /* Both player replacements cannot own the same creature at once. */
-    if (nw_mods_on[NW_MOD_STEVE]) nw_mods_on[NW_MOD_MARIO] = false;
-    if (nw_mods_on[NW_MOD_MC_PLAYER]) nw_mods_on[NW_MOD_MARIO] = false; /* one mover at a time */
     nw_mods_apply();
 }
 
@@ -201,16 +195,10 @@ void nw_mods_toggle(int mod)
         return;
     }
     nw_mods_on[mod] = !nw_mods_on[mod];
-    if (nw_mods_on[mod] && mod == NW_MOD_STEVE) nw_mods_on[NW_MOD_MARIO] = false;
-    if (nw_mods_on[mod] && mod == NW_MOD_MARIO) nw_mods_on[NW_MOD_STEVE] = nw_mods_on[NW_MOD_MC_PLAYER] = false;
-    if (nw_mods_on[mod] && mod == NW_MOD_MC_PLAYER) nw_mods_on[NW_MOD_MARIO] = false;
     nw_mods_apply();
     nw_mods_save();
-    if (mod == NW_MOD_MARIO && nw_mods_on[mod]) {
+    if ((mod == NW_MOD_MARIO || mod == NW_MOD_CASTLE) && nw_mods_on[mod]) {
         nw_mario_pick_rom();
-    }
-    if (mod == NW_MOD_MC_PLAYER && nw_mods_on[mod]) {
-        nw_mcp_start(); /* asks for the zip here, in the menu, as MARIO asks for its ROM */
     }
 }
 

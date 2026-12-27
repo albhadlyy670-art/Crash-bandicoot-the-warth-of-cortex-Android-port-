@@ -159,6 +159,14 @@ static void SDLCALL nw_m_show_picker(void *user)
     SDL_ShowOpenFileDialog(nw_m_picked, NULL, NULL, NULL, 0, NULL, false);
 }
 
+const uint8_t *nw_mario_rom(void)
+{
+    if (!m.rom && m.root) {
+        m.rom = nw_m_rom_load(m.root, NW_M_ROM_NAME);
+    }
+    return m.rom;
+}
+
 void nw_mario_pick_rom(void)
 {
     if (m.rom) {
@@ -179,8 +187,7 @@ static bool nw_m_init(void)
     if (m.ready || m.failed) {
         return m.ready;
     }
-    m.rom = m.root ? nw_m_rom_load(m.root, NW_M_ROM_NAME) : NULL;
-    if (!m.rom) {
+    if (!nw_mario_rom()) {
         m.failed = true; /* until MARIO is toggled again */
         nw_log_warn(NW_LOG_APP, "mario: no ROM: turn MODS > MARIO off and on to choose it");
         return false;
