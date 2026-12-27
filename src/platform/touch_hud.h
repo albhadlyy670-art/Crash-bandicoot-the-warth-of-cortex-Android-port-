@@ -2,6 +2,8 @@
 #ifndef NUWORLD_PLATFORM_TOUCH_HUD_H
 #define NUWORLD_PLATFORM_TOUCH_HUD_H
 
+#include <stdint.h>
+
 #define NW_HOTBAR_SLOTS 9
 
 typedef struct NwHotbar {
@@ -11,6 +13,7 @@ typedef struct NwHotbar {
     int count[NW_HOTBAR_SLOTS]; /* a number on the slot, 0 none */
     int health;                 /* 0 to 20, drawn as ten hearts over the bar */
     int no_look;                /* the bar without the camera stick */
+    const uint32_t *art;        /* MC PLAYER: its bar, drawn from this 256x256 0xAARRGGBB picture */
     unsigned char rgb[NW_HOTBAR_SLOTS][3]; /* a block slot's colour */
 } NwHotbar;
 

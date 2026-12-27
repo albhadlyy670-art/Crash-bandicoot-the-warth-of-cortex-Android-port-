@@ -79,6 +79,24 @@ void nw_android_mc_status(char *out, int size)
     finish(&c);
 }
 
+bool nw_android_mc_art(uint32_t *out)
+{
+    Call c;
+    if (!begin(&c, "mcArt", "()[I")) {
+        return false;
+    }
+    bool ok = false;
+    jintArray array = (jintArray)(*c.env)->CallObjectMethod(c.env, c.activity, c.method);
+    if (array && !(*c.env)->ExceptionCheck(c.env)) {
+        ok = (*c.env)->GetArrayLength(c.env, array) == 256 * 256;
+        if (ok) {
+            (*c.env)->GetIntArrayRegion(c.env, array, 0, 256 * 256, (jint *)out);
+        }
+        (*c.env)->DeleteLocalRef(c.env, array);
+    }
+    return finish(&c) && ok;
+}
+
 void nw_android_mc_surfaces(const float *triangles, int count)
 {
     Call c;

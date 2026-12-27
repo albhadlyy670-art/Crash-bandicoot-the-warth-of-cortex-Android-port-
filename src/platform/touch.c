@@ -306,7 +306,7 @@ typedef struct Vert {
     float x, y;
     uint8_t r, g, b, a;
 } Vert;
-#define MAX_VERTS 12288
+#define MAX_VERTS 98304
 static Vert verts[MAX_VERTS];
 static int nverts;
 static uint8_t cur[4];
@@ -441,8 +441,82 @@ static void digit(float x, float y, float s, int d)
     }
 }
 
+/* One texel of the MC PLAYER picture as the colour, shaded. False if it is clear. */
+static bool texel(int x, int y, float shade)
+{
+    uint32_t p = nw_hotbar.art[y * 256 + x];
+    cur[0] = (uint8_t)(((p >> 16) & 255) * shade), cur[1] = (uint8_t)(((p >> 8) & 255) * shade);
+    cur[2] = (uint8_t)((p & 255) * shade), cur[3] = (uint8_t)(p >> 24);
+    return cur[3] != 0;
+}
+
+/* A w by h piece of the picture at u, v, its top left corner at x, y, s pixels a texel. */
+static void blit(float x, float y, float s, int u, int v, int w, int h, float shade)
+{
+    for (int j = 0; j < h; j++) {
+        for (int i = 0; i < w; i++) {
+            if (texel(u + i, v + j, shade)) quad(x + (i + 0.5f) * s, y + (j + 0.5f) * s, s * 0.5f, s * 0.5f);
+        }
+    }
+}
+
+/* The same as a slanted face: (ox, oy) its corner, (ax, ay) and (bx, by) one texel across and down. */
+static void face(float ox, float oy, float ax, float ay, float bx, float by, int u, int v, float shade)
+{
+    for (int j = 0; j < 16; j++) {
+        for (int i = 0; i < 16; i++) {
+            if (!texel(u + i, v + j, shade)) continue;
+            float x = ox + i * ax + j * bx, y = oy + i * ay + j * by;
+            put(x, y); put(x + ax, y + ay); put(x + bx, y + by);
+            put(x + ax, y + ay); put(x + ax + bx, y + ay + by); put(x + bx, y + by);
+        }
+    }
+}
+
+/* A block as the game's own bar shows one: top and two sides. cx, cy its middle, s a GUI pixel. */
+static void block_icon(float cx, float cy, float s, int top, int side)
+{
+    float a = 7.0f * s / 16.0f, h = 3.5f * s / 16.0f, down = 8.0f * s / 16.0f;
+    face(cx, cy - 7.5f * s, a, h, -a, h, top, 80, 1.0f);
+    face(cx - 7.0f * s, cy - 4.0f * s, a, h, 0.0f, down, side, 80, 0.8f);
+    face(cx, cy - 0.5f * s, a, -h, 0.0f, down, side, 80, 0.6f);
+}
+
+/* The game's bar, hearts and counts, on the slots bar_slot gives. A GUI pixel is a twentieth of a slot. */
+static void draw_mc_bar(int w, int h)
+{
+    static const short items[NW_HOTBAR_SLOTS] = { 0, 16, 32, -1, 48, -2, -3, -3, -3 };
+    float x, y, size = bar_slot(w, h, &x, &y), s = size / 20.0f;
+    blit(x - s, y - s, s, 0, 96, 182, 22, 1.0f);
+    blit(x - 2 * s + nw_hotbar.selected * size, y - 2 * s, s, 0, 120, 24, 24, 1.0f);
+    for (int i = 0; i < NW_HOTBAR_SLOTS; i++) {
+        float cx = x + size * (i + 0.5f), cy = y + size * 0.5f;
+        if (items[i] >= 0) blit(cx - 8 * s, cy - 8 * s, s, items[i], 64, 16, 16, 1.0f);
+        else if (items[i] == -1) block_icon(cx, cy, s, 48, 64); /* TNT */
+        else if (items[i] == -2) block_icon(cx, cy, s, 0, 16);  /* grass */
+        int n = nw_hotbar.count[i] % 100;
+        if (n > 0) {
+            for (int shadow = 1; shadow >= 0; shadow--) {
+                float right = cx + (9 + shadow) * s, top = cy + (1 + shadow) * s, shade = shadow ? 0.25f : 1.0f;
+                blit(right - 6 * s, top, s, (n % 10) * 8, 152, 6, 8, shade);
+                if (n >= 10) blit(right - 12 * s, top, s, (n / 10) * 8, 152, 6, 8, shade);
+            }
+        }
+    }
+    for (int i = 0; i < 10; i++) {
+        float left = x - s + i * 8 * s, top = y - 12 * s;
+        blit(left, top, s, 32, 120, 9, 9, 1.0f);
+        if (nw_hotbar.health >= i * 2 + 2) blit(left, top, s, 48, 120, 9, 9, 1.0f);
+        else if (nw_hotbar.health == i * 2 + 1) blit(left, top, s, 64, 120, 9, 9, 1.0f);
+    }
+}
+
 static void draw_bar(int w, int h)
 {
+    if (nw_hotbar.art) {
+        draw_mc_bar(w, h);
+        return;
+    }
     float x, y, size = bar_slot(w, h, &x, &y);
     for (int i = 0; i < NW_HOTBAR_SLOTS; i++) {
         float cx = x + size * (i + 0.5f), cy = y + size * 0.5f, half = size * 0.47f;
