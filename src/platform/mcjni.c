@@ -1,159 +1,124 @@
-/* MC PLAYER mod: calls GameActivity's mc* methods from the game thread. */
+/* MC PLAYER mod, ZalithLauncher version: the same functions as before, but Minecraft 1.14.4 runs in
+   another app with the crashbridge mod, reached over UDP on this phone. Movement only so far: no
+   collision, items or skin yet. */
 #include <SDL3/SDL.h>
-#include <jni.h>
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
 #include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "platform/mcjni.h"
 
-typedef struct Call {
-    JNIEnv *env;
-    jobject activity;
-    jmethodID method;
-} Call;
+#define PORT 25599
+#define LOST_MS 1000
 
-static bool begin(Call *c, const char *name, const char *signature)
+static int sock = -1;
+static int place_id;
+static float start[3], last[4];
+static Uint64 ready_at, pinged_at, position_at, placed_at;
+
+static void send_text(const char *text)
 {
-    c->env = (JNIEnv *)SDL_GetAndroidJNIEnv();
-    c->activity = c->env ? (jobject)SDL_GetAndroidActivity() : NULL;
-    if (!c->activity) {
-        return false;
+    struct sockaddr_in to = { 0 };
+    to.sin_family = AF_INET;
+    to.sin_port = htons(PORT);
+    to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (sock >= 0) {
+        sendto(sock, text, strlen(text), 0, (struct sockaddr *)&to, sizeof(to));
     }
-    jclass type = (*c->env)->GetObjectClass(c->env, c->activity);
-    c->method = (*c->env)->GetMethodID(c->env, type, name, signature);
-    (*c->env)->DeleteLocalRef(c->env, type);
-    if (!c->method) {
-        (*c->env)->ExceptionClear(c->env);
-        (*c->env)->DeleteLocalRef(c->env, c->activity);
-        return false;
-    }
-    return true;
 }
 
-/* False when Java threw. */
-static bool finish(Call *c)
+/* Takes in every answer that has arrived. Never waits, so Crash cannot freeze. */
+static void drain(void)
 {
-    bool ok = !(*c->env)->ExceptionCheck(c->env);
-    if (!ok) {
-        (*c->env)->ExceptionDescribe(c->env);
-        (*c->env)->ExceptionClear(c->env);
+    char text[256];
+    ssize_t n;
+    while (sock >= 0 && (n = recv(sock, text, sizeof(text) - 1, 0)) > 0) {
+        text[n] = '\0';
+        int id, ground;
+        float x, y, z;
+        if (strcmp(text, "HI ready") == 0) {
+            ready_at = SDL_GetTicks();
+        } else if (sscanf(text, "P %d %f %f %f %d", &id, &x, &y, &z, &ground) == 5) {
+            ready_at = SDL_GetTicks();
+            if (id == place_id) {
+                last[0] = x, last[1] = y, last[2] = z, last[3] = (float)ground;
+                position_at = ready_at;
+            }
+        }
     }
-    (*c->env)->DeleteLocalRef(c->env, c->activity);
-    return ok;
 }
 
 void nw_android_mc_start(void)
 {
-    Call c;
-    if (begin(&c, "mcStart", "()V")) {
-        (*c.env)->CallVoidMethod(c.env, c.activity, c.method);
-        finish(&c);
+    if (sock >= 0) {
+        return;
+    }
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock >= 0) {
+        fcntl(sock, F_SETFL, O_NONBLOCK);
     }
 }
 
 int nw_android_mc_state(void)
 {
-    Call c;
-    if (!begin(&c, "mcState", "()I")) {
-        return -1;
+    Uint64 now = SDL_GetTicks();
+    if (now - pinged_at >= 200) {
+        pinged_at = now;
+        send_text("HI");
     }
-    int state = (*c.env)->CallIntMethod(c.env, c.activity, c.method);
-    return finish(&c) ? state : -1;
+    drain();
+    return ready_at != 0 && now - ready_at < LOST_MS ? 2 : 1;
 }
 
 void nw_android_mc_status(char *out, int size)
 {
-    Call c;
-    out[0] = '\0';
-    if (!begin(&c, "mcStatus", "()Ljava/lang/String;")) {
-        return;
-    }
-    jstring text = (jstring)(*c.env)->CallObjectMethod(c.env, c.activity, c.method);
-    if (text) {
-        const char *utf = (*c.env)->GetStringUTFChars(c.env, text, NULL);
-        if (utf) {
-            SDL_strlcpy(out, utf, (size_t)size);
-            (*c.env)->ReleaseStringUTFChars(c.env, text, utf);
-        }
-        (*c.env)->DeleteLocalRef(c.env, text);
-    }
-    finish(&c);
-}
-
-bool nw_android_mc_art(uint32_t *out)
-{
-    Call c;
-    if (!begin(&c, "mcArt", "()[I")) {
-        return false;
-    }
-    bool ok = false;
-    jintArray array = (jintArray)(*c.env)->CallObjectMethod(c.env, c.activity, c.method);
-    if (array && !(*c.env)->ExceptionCheck(c.env)) {
-        ok = (*c.env)->GetArrayLength(c.env, array) == 256 * 256;
-        if (ok) {
-            (*c.env)->GetIntArrayRegion(c.env, array, 0, 256 * 256, (jint *)out);
-        }
-        (*c.env)->DeleteLocalRef(c.env, array);
-    }
-    return finish(&c) && ok;
-}
-
-void nw_android_mc_surfaces(const float *triangles, int count)
-{
-    Call c;
-    if (!begin(&c, "mcSurfaces", "([FI)V")) {
-        return;
-    }
-    jfloatArray array = (*c.env)->NewFloatArray(c.env, count * 9);
-    if (array) {
-        (*c.env)->SetFloatArrayRegion(c.env, array, 0, count * 9, triangles);
-        (*c.env)->CallVoidMethod(c.env, c.activity, c.method, array, (jint)count);
-        (*c.env)->DeleteLocalRef(c.env, array);
-    }
-    finish(&c);
+    SDL_strlcpy(out, "OPEN A WORLD IN MINECRAFT", (size_t)size);
 }
 
 void nw_android_mc_place(float x, float y, float z)
 {
-    Call c;
-    if (begin(&c, "mcPlace", "(FFF)V")) {
-        (*c.env)->CallVoidMethod(c.env, c.activity, c.method, x, y, z);
-        finish(&c);
-    }
+    /* Starts from the clock, so that a restarted Crash does not reuse a number. */
+    place_id = place_id ? place_id + 1 : (int)(SDL_GetPerformanceCounter() % 1000000) + 1;
+    start[0] = last[0] = x, start[1] = last[1] = y, start[2] = last[2] = z;
+    last[3] = 1.0f;
+    placed_at = SDL_GetTicks();
+    position_at = 0;
 }
 
 bool nw_android_mc_tick(float forward, float yaw, bool jump, bool sprint, bool sneak, float out[4])
 {
-    Call c;
-    if (!begin(&c, "mcTick", "(FFZZZ[F)Z")) {
+    char text[200];
+    SDL_snprintf(text, sizeof(text), "T %d %.4f %.4f %.4f %.1f %.2f %d %d %d", place_id, start[0], start[1], start[2],
+                 forward, yaw, (int)jump, (int)sprint, (int)sneak);
+    send_text(text);
+    drain();
+    Uint64 heard = position_at ? position_at : placed_at;
+    if (SDL_GetTicks() - heard > LOST_MS) {
         return false;
     }
-    bool ok = false;
-    jfloatArray array = (*c.env)->NewFloatArray(c.env, 4);
-    if (array) {
-        ok = (*c.env)->CallBooleanMethod(c.env, c.activity, c.method, forward, yaw, (int)jump, (int)sprint, (int)sneak,
-                                         array);
-        if (ok && !(*c.env)->ExceptionCheck(c.env)) {
-            (*c.env)->GetFloatArrayRegion(c.env, array, 0, 4, out);
-        }
-        (*c.env)->DeleteLocalRef(c.env, array);
-    }
-    return finish(&c) && ok;
+    memcpy(out, last, sizeof(last));
+    return true;
+}
+
+bool nw_android_mc_art(uint32_t *out)
+{
+    (void)out;
+    return false;
+}
+
+void nw_android_mc_surfaces(const float *triangles, int count)
+{
+    (void)triangles, (void)count;
 }
 
 bool nw_android_mc_act(int slot, bool use, float *out, int size)
 {
-    Call c;
-    if (!begin(&c, "mcAct", "(IZ[F)Z")) {
-        return false;
-    }
-    bool ok = false;
-    jfloatArray array = (*c.env)->NewFloatArray(c.env, size);
-    if (array) {
-        ok = (*c.env)->CallBooleanMethod(c.env, c.activity, c.method, (jint)slot, (int)use, array);
-        if (ok && !(*c.env)->ExceptionCheck(c.env)) {
-            (*c.env)->GetFloatArrayRegion(c.env, array, 0, size, out);
-        }
-        (*c.env)->DeleteLocalRef(c.env, array);
-    }
-    return finish(&c) && ok;
+    (void)slot, (void)use, (void)out, (void)size;
+    return false;
 }
