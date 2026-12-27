@@ -441,6 +441,13 @@ static bool tick(struct creature_s *c, u32 hold)
     return true;
 }
 
+void nw_mcp_start(void)
+{
+    m.asked = true;
+    m.made = false;
+    nw_android_mc_start();
+}
+
 void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
 {
     if (!c || c != player) {

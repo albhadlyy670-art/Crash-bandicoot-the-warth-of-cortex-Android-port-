@@ -1,6 +1,7 @@
 /* The port's own gameplay mods: mods.toml beside settings.toml, and the screen in the title menu. */
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
+#include "gameplay/mcplayer.h"
 #include "gameplay/steve.h"
 
 #include <SDL3/SDL.h>
@@ -207,6 +208,9 @@ void nw_mods_toggle(int mod)
     nw_mods_save();
     if (mod == NW_MOD_MARIO && nw_mods_on[mod]) {
         nw_mario_pick_rom();
+    }
+    if (mod == NW_MOD_MC_PLAYER && nw_mods_on[mod]) {
+        nw_mcp_start(); /* asks for the zip here, in the menu, as MARIO asks for its ROM */
     }
 }
 
