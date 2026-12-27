@@ -61,10 +61,14 @@ public class GameActivity extends SDLActivity {
         return mc;
     }
 
+    private volatile boolean picking; // the file screen is open
+
     public void mcStart() {
-        if (mc().haveFiles()) {
+        // After a failure the files are asked for again: what was imported may be what was wrong.
+        if (mc().haveFiles() && mc().state() != McLoader.FAILED) {
             mc().load(null);
-        } else {
+        } else if (mc().state() != McLoader.WORKING && !picking) {
+            picking = true;
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -79,10 +83,15 @@ public class GameActivity extends SDLActivity {
     protected void onActivityResult(int request, int result, Intent data) {
         if (request != PICK_PLAYER_ZIP) {
             super.onActivityResult(request, result, data);
-        } else if (result == RESULT_OK && data != null && data.getData() != null) {
-            mc().load(data.getData());
         } else {
-            mc().cancelled();
+            picking = false;
+            if (result == RESULT_OK && data != null && data.getData() != null) {
+                mc().load(data.getData());
+            } else if (mc().haveFiles()) {
+                mc().load(null); // closed the screen: go on with the files already here
+            } else {
+                mc().cancelled();
+            }
         }
     }
 
