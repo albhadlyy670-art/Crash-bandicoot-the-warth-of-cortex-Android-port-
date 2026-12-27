@@ -63,6 +63,7 @@ extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 #define NW_M_ACT_IDLE 0x0C400201u
 #define NW_M_ACT_FREEFALL 0x0100088Cu
 #define NW_M_ACT_TRIPLE_JUMP 0x01000882u
+#define NW_M_ANIM_IDLE 0xC5 /* MARIO_ANIM_IDLE_HEAD_CENTER */
 #define NW_M_HEALTH 0x0880 /* full: Crash's rules decide death, never SM64's */
 #define NW_M_NO_FLOOR (-10000.0f)
 #define NW_M_PLATFORM_TRIS 256
@@ -534,6 +535,9 @@ static bool nw_m_create(struct creature_s *c, struct nuvec_s feet)
     m.ground_y = feet.y;
     m.acc = NW_M_TICK;
     if (m.id >= 0) {
+        /* A new Mario has no animation until an action picks one, and a tick can end without any
+           action running: libsm64 then reads the missing animation and crashes. */
+        sm64_set_mario_animation(m.id, NW_M_ANIM_IDLE);
         m.state.position[1] = 0.2f * NW_M_SCALE;
     }
     m.tris = 0;
