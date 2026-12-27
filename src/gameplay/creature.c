@@ -70,16 +70,17 @@ void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
     /* Crash is hidden for this draw only while Mario stands in for him. */
     bool mario = c == &Character[0] && count == 1 && nw_mario_active(c);
     bool steve = c == &Character[0] && count == 1 && nw_steve_active(c);
+    bool mcp = c == &Character[0] && count == 1 && nw_mcp_body(c);
     signed char hidden = c->obj.invisible;
-    if (mario || steve) c->obj.invisible = 1;
+    if (mario || steve || mcp) c->obj.invisible = 1;
     DrawCreatures__retail(c, count, render, shadow);
-    if (mario || steve) c->obj.invisible = hidden;
+    if (mario || steve || mcp) c->obj.invisible = hidden;
     nw_slide_spin_unlean();
     if (c == &Character[0] && count == 1 && render && shadow) {
         nw_air_indicator_draw(c);
         nw_mods_draw();
         nw_mario_draw(c);
-        nw_steve_draw(c);
+        if (!mcp) nw_steve_draw(c);
         nw_mcp_draw(c);
         nw_mcp_hud();
         nw_crunch_draw();

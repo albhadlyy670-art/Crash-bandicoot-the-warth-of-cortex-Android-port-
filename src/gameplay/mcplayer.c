@@ -27,6 +27,7 @@
 static void nw_android_mc_start(void) {}
 static int nw_android_mc_state(void) { return -1; }
 static void nw_android_mc_status(char *out, int size) { SDL_strlcpy(out, "ANDROID ONLY", (size_t)size); }
+static bool nw_android_mc_art(uint32_t *o) { (void)o; return false; }
 static void nw_android_mc_surfaces(const float *t, int n) { (void)t, (void)n; }
 static void nw_android_mc_place(float x, float y, float z) { (void)x, (void)y, (void)z; }
 static bool nw_android_mc_tick(float f, float y, bool j, bool r, bool s, float o[4])
@@ -96,10 +97,17 @@ static struct {
     u32 last_hold;
     float swing;
     int spent[SPENT], nspent;
+    bool art, art_tried, drawing;
+    Uint32 pull_ms;     /* when the bow began to be drawn */
+    float stride, walk; /* the legs: where they are, how far they swing */
 } m = { .level = -1, .health = 20 };
 
 static const char *const item_names[ITEMS] = { "DIAMOND SWORD", "BOW", "ARROWS", "TNT", "FLINT AND STEEL", "GRASS BLOCK" };
 static float act[OUT_SIZE];
+
+static uint32_t art[256 * 256];          /* 0xAARRGGBB, out of the user's jar */
+static uint8_t art_abgr[256 * 256 * 4];  /* the same as a texture of the engine's */
+static int white_u, white_v;             /* a white texel, for TNT's flash */
 
 static float tris[MAX_TRIS * 9];
 static int ntris;
@@ -371,6 +379,11 @@ static struct nuvec_s ahead(const struct creature_s *c, float distance)
 static void use_items(struct creature_s *c, u32 hold)
 {
     bool use = m.use || (hold & 0x80u) != 0; /* square */
+    bool drawing = m.slot == 1 && (hold & 0x80u) != 0 && m.counts[2] > 0;
+    if (drawing && !m.drawing) {
+        m.pull_ms = (Uint32)SDL_GetTicks();
+    }
+    m.drawing = drawing;
     m.use = false;
     if (!nw_android_mc_act(m.slot, use, act, OUT_SIZE)) {
         return;
@@ -435,6 +448,17 @@ void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
         nw_android_mc_start(); /* the first time, this asks for the zip */
     }
     m.state = nw_android_mc_state();
+    if (m.state == 2 && !m.art_tried) {
+        m.art_tried = true;
+        m.art = nw_android_mc_art(art);
+        for (int i = 0; m.art && i < 80 * 8; i++) { /* the digits are white */
+            int u = i % 80, v = 152 + i / 80;
+            if ((art[v * 256 + u] & 0xFFFFFFu) == 0xFFFFFFu && (art[v * 256 + u] >> 24) == 255) {
+                white_u = u, white_v = v;
+                break;
+            }
+        }
+    }
     if (m.state != 2 || !wanted(c) || c->obj.dead || scripted(c)) {
         m.made = false; /* retail's to move; the player is put back afterwards */
         return;
@@ -492,6 +516,9 @@ void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
     c->obj.mom.z = (m.feet.z - m.prev.z) * (20.0f / 60.0f);
     c->obj.hdg = (u16)(s32)(atan2f(-sinf(m.yaw / 57.29578f), cosf(m.yaw / 57.29578f)) * 10430.378f);
     m.last_pos = c->obj.pos;
+    float speed = sqrtf(c->obj.mom.x * c->obj.mom.x + c->obj.mom.z * c->obj.mom.z) * 60.0f; /* units a second */
+    m.walk = SDL_min(speed / 2.0f, 1.0f);
+    m.stride += speed * dt * 4.5f;
     if (m.health <= 0) {
         KillPlayer(&c->obj, 1);
         m.health = 20;
@@ -514,110 +541,260 @@ void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
     }
 }
 
-/* --- drawing: plain coloured boxes of the port's own ------------------------------------------ */
+/* --- drawing, with the textures in the user's own jar ------------------------------------------ */
 
-#define MAX_VERTS (THINGS * 36 * 8)
+#define MAX_VERTS 49152
+#define PIXEL (0.9375f / 32.0f) /* a skin pixel in Crash units: the model is 32 high */
+#define ARROWS_DRAWN 8
 
 static NwVuSpriteVertex verts[MAX_VERTS];
 static int nverts;
 static struct numtl_s *mtl;
 
-static void box(struct nuvec_s lo, float sx, float sy, float sz, int r, int g, int b)
+/* A model's own space: `right`, `up` and `forward` from `origin`. */
+typedef struct Frame {
+    struct nuvec_s origin, right, up, forward;
+} Frame;
+
+static struct nuvec_s at_(const Frame *f, float x, float y, float z)
 {
-    static const uint8_t face[6][4][3] = {
-        { { 0, 1, 0 }, { 0, 1, 1 }, { 1, 1, 1 }, { 1, 1, 0 } }, { { 0, 0, 1 }, { 0, 0, 0 }, { 1, 0, 0 }, { 1, 0, 1 } },
-        { { 0, 1, 0 }, { 1, 1, 0 }, { 1, 0, 0 }, { 0, 0, 0 } }, { { 1, 1, 1 }, { 0, 1, 1 }, { 0, 0, 1 }, { 1, 0, 1 } },
-        { { 0, 1, 1 }, { 0, 1, 0 }, { 0, 0, 0 }, { 0, 0, 1 } }, { { 1, 1, 0 }, { 1, 1, 1 }, { 1, 0, 1 }, { 1, 0, 0 } },
+    return (struct nuvec_s){ f->origin.x + f->right.x * x + f->up.x * y + f->forward.x * z,
+                             f->origin.y + f->right.y * x + f->up.y * y + f->forward.y * z,
+                             f->origin.z + f->right.z * x + f->up.z * y + f->forward.z * z };
+}
+
+/* A box from x0,y0,z0 to x1,y1,z1 in `f`, turned `swing` about the x axis through y = pivot.
+   uv: for front, back, right, left, top, bottom, the piece of the picture as x, y, w, h. */
+static void box(const Frame *f, float x0, float y0, float z0, float x1, float y1, float z1, float pivot, float swing,
+                const short uv[6][4])
+{
+    const float corner[6][4][3] = { /* bottom left, bottom right, top left, top right */
+        { { x1, y0, z1 }, { x0, y0, z1 }, { x1, y1, z1 }, { x0, y1, z1 } },
+        { { x0, y0, z0 }, { x1, y0, z0 }, { x0, y1, z0 }, { x1, y1, z0 } },
+        { { x1, y0, z0 }, { x1, y0, z1 }, { x1, y1, z0 }, { x1, y1, z1 } },
+        { { x0, y0, z1 }, { x0, y0, z0 }, { x0, y1, z1 }, { x0, y1, z0 } },
+        { { x1, y1, z1 }, { x0, y1, z1 }, { x1, y1, z0 }, { x0, y1, z0 } },
+        { { x1, y0, z0 }, { x0, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 } },
     };
-    static const float light[6] = { 1.0f, 0.5f, 0.8f, 0.8f, 0.65f, 0.65f };
-    static const int corner[6] = { 0, 1, 2, 0, 2, 3 };
+    static const float light[6] = { 0.85f, 0.75f, 0.65f, 0.65f, 1.0f, 0.5f };
+    static const int order[6] = { 0, 1, 2, 1, 3, 2 };
     if (nverts + 36 > MAX_VERTS) {
         return;
     }
-    for (int f = 0; f < 6; f++) {
+    float sn = sinf(swing), cs = cosf(swing);
+    for (int i = 0; i < 6; i++) {
+        /* A hundredth of a texel in, so that neighbours do not show at the edges. */
+        float u0 = (uv[i][0] + 0.01f) / 256.0f, u1 = (uv[i][0] + uv[i][2] - 0.01f) / 256.0f;
+        float v0 = (uv[i][1] + 0.01f) / 256.0f, v1 = (uv[i][1] + uv[i][3] - 0.01f) / 256.0f;
         for (int k = 0; k < 6; k++) {
-            const uint8_t *q = face[f][corner[k]];
+            int q = order[k];
+            float x = corner[i][q][0], y = corner[i][q][1] - pivot, z = corner[i][q][2];
+            struct nuvec_s p = at_(f, x, pivot + y * cs + z * sn, z * cs - y * sn);
             NwVuSpriteVertex *v = &verts[nverts++];
             memset(v, 0, sizeof(*v));
-            v->pos[0] = lo.x + q[0] * sx, v->pos[1] = lo.y + q[1] * sy, v->pos[2] = lo.z + q[2] * sz;
-            v->col[0] = (uint8_t)(r * light[f] * 0.5f), v->col[1] = (uint8_t)(g * light[f] * 0.5f);
-            v->col[2] = (uint8_t)(b * light[f] * 0.5f), v->col[3] = 0x80;
+            v->pos[0] = p.x, v->pos[1] = p.y, v->pos[2] = p.z, v->pos[3] = 1.0f;
+            v->tex[0] = ((q & 1) ? u1 : u0) * 4096.0f;
+            v->tex[1] = ((q & 2) ? v0 : v1) * 4096.0f;
+            v->col[0] = v->col[1] = v->col[2] = (uint8_t)(128.0f * light[i]), v->col[3] = 0x80;
         }
     }
 }
 
-/* A box by its middle. */
-static void cube(struct nuvec_s at, float size, int r, int g, int b)
+/* One texel all over: a pixel of an item. */
+static void speck(const Frame *f, float x, float y, float z, float hx, float hy, float hz, int u, int v)
 {
-    box((struct nuvec_s){ at.x - size * 0.5f, at.y - size * 0.5f, at.z - size * 0.5f }, size, size, size, r, g, b);
+    const short uv[6][4] = { { (short)u, (short)v, 1, 1 }, { (short)u, (short)v, 1, 1 }, { (short)u, (short)v, 1, 1 },
+                             { (short)u, (short)v, 1, 1 }, { (short)u, (short)v, 1, 1 }, { (short)u, (short)v, 1, 1 } };
+    box(f, x - hx, y - hy, z - hz, x + hx, y + hy, z + hz, 0.0f, 0.0f, uv);
 }
 
-/* lo: the block's lowest corner. A block is half a unit. */
-static void tnt_block(struct nuvec_s lo, bool flash)
+/* A block in the world, lo its lowest corner: half a unit. top, side, bottom: places in the row of blocks. */
+static void block(struct nuvec_s lo, float size, int top, int side, int bottom)
 {
-    int white = flash ? 255 : 0;
-    box(lo, 0.5f, 0.17f, 0.5f, 205, white ? 255 : 45, white ? 255 : 40);
-    box((struct nuvec_s){ lo.x - 0.003f, lo.y + 0.17f, lo.z - 0.003f }, 0.506f, 0.16f, 0.506f, 235, 232, 220);
-    box((struct nuvec_s){ lo.x, lo.y + 0.33f, lo.z }, 0.5f, 0.17f, 0.5f, 205, white ? 255 : 45, white ? 255 : 40);
+    const Frame f = { lo, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+    const short uv[6][4] = { { (short)side, 80, 16, 16 }, { (short)side, 80, 16, 16 }, { (short)side, 80, 16, 16 },
+                             { (short)side, 80, 16, 16 }, { (short)top, 80, 16, 16 },  { (short)bottom, 80, 16, 16 } };
+    box(&f, 0, 0, 0, size, size, size, 0.0f, 0.0f, uv);
+}
+
+/* An item's picture stood up in the plane of `forward` and `up`, thick as one of its pixels, as the game
+   holds one. u: its place in the row of items. grip: the pixel that sits at the origin. */
+static void item(const Frame *f, int u, float size, int grip_x, int grip_y)
+{
+    float s = size / 16.0f;
+    for (int py = 0; py < 16; py++) {
+        for (int px = 0; px < 16; px++) {
+            if ((art[(64 + py) * 256 + u + px] >> 24) < 128) {
+                continue;
+            }
+            speck(f, 0.0f, (grip_y - py) * s, (px - grip_x) * s, s * 0.5f, s * 0.5f, s * 0.5f, u + px, 64 + py);
+        }
+    }
+}
+
+/* One arm or leg of the skin: its own 16 by 16 piece begins at u, v. */
+static void limb_uv(short uv[6][4], int u, int v)
+{
+    const short from[6][4] = { { (short)(u + 4), (short)(v + 4), 4, 12 }, { (short)(u + 12), (short)(v + 4), 4, 12 },
+                               { (short)u, (short)(v + 4), 4, 12 },       { (short)(u + 8), (short)(v + 4), 4, 12 },
+                               { (short)(u + 4), (short)v, 4, 4 },        { (short)(u + 8), (short)v, 4, 4 } };
+    memcpy(uv, from, sizeof(from));
+}
+
+/* The player, where Crash's creature stands. "Right" is the player's own right hand. */
+static void body(const struct creature_s *c, bool pulling)
+{
+    float yaw = m.yaw / 57.29578f;
+    Frame f = { { c->obj.pos.x, c->obj.pos.y + c->obj.bot * c->obj.SCALE, c->obj.pos.z },
+                { cosf(yaw), 0.0f, sinf(yaw) }, /* the engine's world is left handed */
+                { 0.0f, 1.0f, 0.0f },
+                { -sinf(yaw), 0.0f, cosf(yaw) } };
+    static const short head[6][4] = { { 8, 8, 8, 8 },  { 24, 8, 8, 8 }, { 0, 8, 8, 8 },
+                                      { 16, 8, 8, 8 }, { 8, 0, 8, 8 },  { 16, 0, 8, 8 } };
+    static const short trunk[6][4] = { { 20, 20, 8, 12 }, { 32, 20, 8, 12 }, { 16, 20, 4, 12 },
+                                       { 28, 20, 4, 12 }, { 20, 16, 8, 4 },  { 28, 16, 8, 4 } };
+    short arm_r[6][4], arm_l[6][4], leg_r[6][4], leg_l[6][4];
+    limb_uv(arm_r, 40, 16), limb_uv(arm_l, 32, 48), limb_uv(leg_r, 0, 16), limb_uv(leg_l, 16, 48);
+    float p = PIXEL, step = sinf(m.stride) * 0.9f * m.walk;
+    float right_arm = -step * 0.7f, left_arm = step * 0.7f; /* a positive swing lifts it forward */
+    if (pulling) {
+        right_arm = left_arm = 1.5708f;
+    } else if (m.swing > 0.0f) {
+        right_arm = 0.4f + 1.6f * sinf(m.swing / 0.25f * 3.14159f);
+    } else {
+        right_arm += 0.3f; /* holding something */
+    }
+    box(&f, -4 * p, 24 * p, -4 * p, 4 * p, 32 * p, 4 * p, 0, 0, head);
+    box(&f, -4 * p, 12 * p, -2 * p, 4 * p, 24 * p, 2 * p, 0, 0, trunk);
+    box(&f, 4 * p, 12 * p, -2 * p, 8 * p, 24 * p, 2 * p, 22 * p, right_arm, arm_r);
+    box(&f, -8 * p, 12 * p, -2 * p, -4 * p, 24 * p, 2 * p, 22 * p, left_arm, arm_l);
+    box(&f, 0, 0, -2 * p, 4 * p, 12 * p, 2 * p, 12 * p, step, leg_r);
+    box(&f, -4 * p, 0, -2 * p, 0, 12 * p, 2 * p, 12 * p, -step, leg_l);
+
+    /* What he holds, in the right hand: the end of the arm, which turns about its shoulder. */
+    Frame hand = f;
+    hand.origin = at_(&f, 6 * p, 22 * p - cosf(right_arm) * 9 * p, sinf(right_arm) * 9 * p);
+    if (m.slot == 3 || m.slot == 5) { /* a block */
+        if (m.counts[m.slot] > 0) {
+            const Frame held_f = hand;
+            const short side = m.slot == 3 ? 64 : 16, top = m.slot == 3 ? 48 : 0;
+            const short uv[6][4] = { { side, 80, 16, 16 }, { side, 80, 16, 16 }, { side, 80, 16, 16 },
+                                     { side, 80, 16, 16 }, { top, 80, 16, 16 },  { side, 80, 16, 16 } };
+            box(&held_f, -3 * p, -2 * p, 0, 3 * p, 4 * p, 6 * p, 0, 0, uv);
+        }
+    } else {
+        int u = m.slot == 0 ? 0 : m.slot == 1 ? 16 : m.slot == 2 ? 32 : 48;
+        if (m.slot == 1 && pulling) {
+            float held = (float)(SDL_GetTicks() - m.pull_ms) / 1000.0f;
+            u = held > 0.9f ? 96 : held > 0.65f ? 80 : 64;
+        }
+        if (m.slot == 0) {
+            item(&hand, u, 18 * p, 3, 12); /* by the handle */
+        } else {
+            item(&hand, u, 14 * p, 7, 8);
+        }
+    }
+}
+
+/* A flying arrow: its item picture laid along the way it goes, the head is the picture's top right. */
+static void arrow(struct nuvec_s tip, struct nuvec_s way)
+{
+    float len = sqrtf(way.x * way.x + way.y * way.y + way.z * way.z);
+    if (len < 0.0001f) {
+        return;
+    }
+    struct nuvec_s d = { way.x / len, way.y / len, way.z / len };
+    float flat = sqrtf(d.x * d.x + d.z * d.z);
+    struct nuvec_s side = flat > 0.001f ? (struct nuvec_s){ d.z / flat, 0.0f, -d.x / flat }
+                                        : (struct nuvec_s){ 1.0f, 0.0f, 0.0f };
+    struct nuvec_s up = { d.y * side.z - d.z * side.y, d.z * side.x - d.x * side.z, d.x * side.y - d.y * side.x };
+    const Frame f = { tip, side, up, d };
+    const float s = 0.45f / 21.0f;
+    for (int py = 0; py < 16; py++) {
+        for (int px = 0; px < 16; px++) {
+            if ((art[(64 + py) * 256 + 32 + px] >> 24) < 128) {
+                continue;
+            }
+            float along = (px + (15 - py)) * 0.707f, across = (px - (15 - py)) * 0.707f;
+            speck(&f, 0.0f, across * s, (along - 20.0f) * s, s * 0.4f, s * 0.6f, s * 0.6f, 32 + px, 64 + py);
+        }
+    }
+}
+
+static bool material(void)
+{
+    if (mtl) {
+        return true;
+    }
+    for (int i = 0; i < 256 * 256; i++) {
+        uint32_t p = art[i];
+        art_abgr[i * 4] = (uint8_t)(p >> 24), art_abgr[i * 4 + 1] = (uint8_t)p;
+        art_abgr[i * 4 + 2] = (uint8_t)(p >> 8), art_abgr[i * 4 + 3] = (uint8_t)(p >> 16);
+    }
+    struct nutex_s spec = { 3, 256, 256, 1, art_abgr, NULL };
+    struct numtl_s *made = NuMtlCreate(1);
+    if (!made) {
+        return false;
+    }
+    made->diffuse.r = made->diffuse.g = made->diffuse.b = 1.0f;
+    made->alpha = 1.0f;
+    made->attrib.cull = 2;
+    made->attrib.lighting = 2; /* unlit */
+    made->attrib.zmode = 0;
+    made->attrib.alpha = 0;
+    made->attrib.filter = 1;
+    made->tid = NuTexCreate(&spec);
+    if (made->tid == 0) {
+        return false;
+    }
+    NuMtlUpdate(made);
+    mtl = made;
+    return true;
+}
+
+bool nw_mcp_body(struct creature_s *c)
+{
+    return m.made && m.art && wanted(c) && !c->obj.dead && !scripted(c);
 }
 
 void nw_mcp_draw(struct creature_s *c)
 {
-    static uint8_t white[8 * 8 * 4];
-    if (!m.made || !wanted(c) || c->obj.dead) {
+    if (!m.made || !m.art || !wanted(c) || c->obj.dead || !material()) {
         return;
     }
-    if (!mtl) {
-        memset(white, 0xFF, sizeof(white));
-        struct nutex_s spec = { 3, 8, 8, 1, white, NULL };
-        mtl = NuMtlCreate(1);
-        mtl->diffuse.r = mtl->diffuse.g = mtl->diffuse.b = 1.0f;
-        mtl->alpha = 1.0f;
-        mtl->attrib.cull = 2;
-        mtl->attrib.lighting = 2; /* unlit */
-        mtl->attrib.zmode = 0;
-        mtl->attrib.alpha = 0;
-        mtl->attrib.filter = 1;
-        mtl->tid = NuTexCreate(&spec);
-        NuMtlUpdate(mtl);
-    }
     nverts = 0;
+    int arrows = 0;
     for (int i = 0; i < (int)act[7] && i < THINGS; i++) {
         const float *t = &act[FIRST + i * STRIDE];
         int kind = (int)t[0];
         struct nuvec_s at = to_world(t[2], t[3], t[4]);
         if (kind == THING_GRASS) {
-            box(at, 0.5f, 0.38f, 0.5f, 134, 96, 67);
-            box((struct nuvec_s){ at.x, at.y + 0.38f, at.z }, 0.5f, 0.12f, 0.5f, 90, 170, 60);
+            block(at, 0.5f, 0, 16, 32);
         } else if (kind == THING_TNT) {
-            tnt_block(at, false);
-        } else if (kind == THING_PRIMED) {
-            tnt_block((struct nuvec_s){ at.x - 0.25f, at.y, at.z - 0.25f }, ((int)t[5] / 5) % 2 == 0);
-        } else if (kind == THING_ARROW && !spent((int)t[1])) {
-            float len = sqrtf(t[5] * t[5] + t[6] * t[6] + t[7] * t[7]);
-            if (len > 0.0001f) {
-                for (int k = 0; k < 7; k++) { /* head, shaft and tail, back along its flight */
-                    float back = k * 0.05f / len;
-                    struct nuvec_s p = { at.x - t[5] * back, at.y - t[6] * back, at.z - t[7] * back };
-                    cube(p, k == 0 ? 0.07f : k > 4 ? 0.06f : 0.03f, k == 0 ? 190 : k > 4 ? 240 : 150,
-                         k == 0 ? 195 : k > 4 ? 240 : 105, k == 0 ? 205 : k > 4 ? 240 : 60);
-                }
+            block(at, 0.5f, 48, 64, 80);
+        } else if (kind == THING_PRIMED) { /* flashes white on the fuse: the white of the digits */
+            struct nuvec_s lo = { at.x - 0.25f, at.y, at.z - 0.25f };
+            if (((int)t[5] / 5) % 2 == 0) {
+                const Frame f = { lo, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+                speck(&f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, 0.25f, white_u, white_v);
+            } else {
+                block(lo, 0.5f, 48, 64, 80);
             }
+        } else if (kind == THING_ARROW && !spent((int)t[1]) && arrows++ < ARROWS_DRAWN) {
+            arrow(at, (struct nuvec_s){ t[5], t[6], t[7] });
         }
     }
-    if (m.swing > 0.0f) { /* the blade's arc */
-        for (int k = 0; k < 9; k++) {
-            float yaw = m.yaw / 57.29578f + (k - 4) * 0.22f;
-            struct nuvec_s p = { c->obj.pos.x - sinf(yaw) * 0.5f, c->obj.pos.y, c->obj.pos.z + cosf(yaw) * 0.5f };
-            cube(p, 0.08f, 90, 230, 235);
-        }
+    if (!c->obj.invisible) {
+        body(c, m.drawing);
     }
     if (nverts) {
         struct rndrstream_s *rs = &mtl->rs;
-        NwVuSpriteVertex *v;
+        NwVuSpriteVertex *v = NULL;
         NuRndrStreamAddMtl(rs, mtl);
         NuRndrSetLocalMtx(&numtx_identity, 2);
-        nw_rndr_verts(rs, NW_VERTS_TRIS, (uint32_t)nverts, &v);
+        if (!nw_rndr_verts(rs, NW_VERTS_TRIS, (uint32_t)nverts, &v) || !v) {
+            return;
+        }
         memcpy(v, verts, (size_t)nverts * sizeof(*v));
     }
 }
@@ -646,6 +823,7 @@ void nw_mcp_hud(void)
     nw_hotbar.no_look = 1;
     nw_hotbar.selected = m.slot;
     nw_hotbar.health = m.health;
+    nw_hotbar.art = m.art ? art : NULL;
     for (int i = 0; i < NW_HOTBAR_SLOTS; i++) {
         nw_hotbar.count[i] = i < ITEMS && m.counts[i] > 1 ? m.counts[i] : 0;
         /* The first five slots have pictures; the sixth is the grass block's green. */
