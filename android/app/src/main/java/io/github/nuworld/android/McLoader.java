@@ -206,6 +206,17 @@ final class McLoader {
         for (int n; (n = in.read(buffer)) > 0; ) out.write(buffer, 0, n);
     }
 
+    /** The textures, from the same jar; null if they cannot be read. */
+    int[] art() {
+        if (state != READY) return null;
+        try {
+            return McArt.read(new File(home, "1.8.9.jar"));
+        } catch (Throwable e) {
+            Log.e(TAG, "textures failed", e);
+            return null;
+        }
+    }
+
     /* The game thread's calls. A failure turns the mod off rather than closing the game. */
     private boolean call(Method method, Object... args) {
         if (state != READY) return false;

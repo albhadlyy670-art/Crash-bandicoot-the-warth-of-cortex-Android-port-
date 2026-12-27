@@ -90,6 +90,8 @@ public class GameActivity extends SDLActivity {
 
     public String mcStatus() { return mc().status(); }
 
+    public int[] mcArt() { return mc().art(); }
+
     public void mcSurfaces(float[] triangles, int count) { mc().surfaces(triangles, count); }
 
     public void mcPlace(float x, float y, float z) { mc().place(x, y, z); }
