@@ -48,6 +48,11 @@ final class McArt {
             put(canvas, icons, 52, 0, 9, 9, 48, 120); // a full one
             put(canvas, icons, 61, 0, 9, 9, 64, 120); // half
             put(canvas, load(zip, "font/ascii"), 0, 24, 80, 8, 0, 152); // the digits
+            Bitmap fire = load(zip, "blocks/fire_layer_0");
+            for (int i = 0; i < 8; i++) {
+                put(canvas, fire, 0, i * 16, 16, 16, i * 16, 168);
+            }
+            put(canvas, load(zip, "particle/particles"), 0, 0, 64, 8, 0, 192); // smoke puffs, small to big
         }
         int[] pixels = new int[SIZE * SIZE];
         atlas.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE);

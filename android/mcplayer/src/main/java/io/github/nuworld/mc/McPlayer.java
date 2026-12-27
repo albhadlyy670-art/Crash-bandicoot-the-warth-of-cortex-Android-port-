@@ -1,11 +1,26 @@
 package io.github.nuworld.mc;
 
 import com.mojang.authlib.GameProfile;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
+import net.minecraft.client.model.ModelPlayer;
+import net.minecraft.client.model.ModelRenderer;
+import net.minecraft.client.model.PositionTextureVertex;
+import net.minecraft.client.model.TexturedQuad;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import net.minecraft.block.state.IBlockState;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.MovingObjectPosition;
+import net.minecraft.util.Vec3;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,13 +65,26 @@ public final class McPlayer {
     private static final int SWORD = 0, BOW = 1, TNT = 3, FLINT = 4, GRASS = 5;
     /* What the game is told to draw or act on. */
     private static final int THING_GRASS = 1, THING_TNT = 2, THING_PRIMED = 3, THING_ARROW = 4, THING_BLAST = 5,
-            THING_SWING = 6;
+            THING_SWING = 6, THING_FIRE = 7, THING_BURNING = 8;
     private static final int STRIDE = 8, FIRST = 8, THINGS = 64;
 
-    private static final List<int[]> placed = new ArrayList<int[]>();
+    /* Every block the game's code has put in the world, and the unseen stone put under the ones that
+       stand on the Crash level, which the game's code cannot see as ground. */
+    private static final Set<BlockPos> cells = new LinkedHashSet<BlockPos>();
+    private static final Set<BlockPos> supports = new HashSet<BlockPos>();
+    private static final Map<BlockPos, Double> floors = new HashMap<BlockPos, Double>();
+    private static final Map<BlockPos, Block> due = new LinkedHashMap<BlockPos, Block>();
+    private static final Map<BlockPos, Long> when = new HashMap<BlockPos, Long>();
+    private static long time;
     private static final List<Flying> flying = new ArrayList<Flying>();
     private static final List<double[]> blasts = new ArrayList<double[]>();
-    private static boolean held;
+    private static boolean held, attacked;
+    private static BlockPos breaking;
+    private static float broken;
+    private static int age;
+    private static ModelPlayer model;
+    /* Where the pose begins in act's array: six parts of six quads of four x, y, z, u, v, and the hand. */
+    private static final int POSE = FIRST + THINGS * STRIDE, POSE_SIZE = 6 * 6 * 4 * 5 + 3;
     private static int drawn;
 
     private McPlayer() {}
@@ -67,6 +95,7 @@ public final class McPlayer {
         }
         Bootstrap.func_151354_b();
         world = new CrashWorld();
+        model = new ModelPlayer(0.0F, false);
         newPlayer();
     }
 
@@ -79,10 +108,17 @@ public final class McPlayer {
 
     /* Placed blocks, lit TNT and arrows belong to where they were made. */
     private static void clear() {
-        for (int[] at : placed) {
-            world.func_175698_g(new BlockPos(at[0], at[1], at[2]));
+        for (BlockPos at : new ArrayList<BlockPos>(cells)) {
+            world.func_175698_g(at);
         }
-        placed.clear();
+        for (BlockPos at : new ArrayList<BlockPos>(supports)) {
+            world.func_175698_g(at);
+        }
+        cells.clear();
+        supports.clear();
+        floors.clear();
+        due.clear();
+        when.clear();
         for (Flying f : flying) {
             remove(f.entity);
         }
@@ -99,6 +135,7 @@ public final class McPlayer {
     }
 
     public static void place(Double x, Double y, Double z) {
+        player.func_70066_B(); // a new start is not on fire
         clear();
         player.field_70143_R = 0.0F;
         player.func_70107_b(x.doubleValue(), y.doubleValue(), z.doubleValue());
@@ -125,7 +162,8 @@ public final class McPlayer {
      * of things, then eight floats each: kind, id, x, y, z and a direction or a time.
      */
     public static void act(Integer slot, Boolean use, float[] out) {
-        int chosen = Math.max(0, Math.min(ITEMS.length - 1, slot.intValue()));
+        int chosen = Math.max(0, Math.min(ITEMS.length - 1, slot.intValue() & 0xFF));
+        boolean attack = (slot.intValue() & 0x100) != 0; // the left button held
         player.field_71071_by.field_70461_c = chosen;
         ItemStack stack = player.field_71071_by.field_70462_a[chosen];
         boolean down = use.booleanValue(), pressed = down && !held, released = !down && held;
@@ -137,10 +175,12 @@ public final class McPlayer {
         }
         if (chosen == BOW && have) {
             if (down) {
-                drawn++;
+                if (drawn++ == 0) {
+                    stack.func_77957_a(world, player); // the bow's own draw, counted by the player
+                }
             } else if (released && drawn > 0) {
                 player.field_70125_A = -4.0F; // a little above level
-                stack.func_77974_b(world, player, 72000 - drawn); // the bow's own code, with its own arrow
+                player.func_71034_by(); // the bow's own release, with its own arrow
                 player.field_70125_A = 0.0F;
                 drawn = 0;
             }
@@ -148,14 +188,14 @@ public final class McPlayer {
             if (chosen == SWORD) {
                 player.func_71038_i();
                 swung = true;
-            } else if (chosen == TNT || chosen == GRASS) {
-                if (put(chosen == TNT ? "tnt" : "grass")) {
-                    stack.field_77994_a--;
-                }
-            } else if (chosen == FLINT && light()) {
-                stack.func_77972_a(1, player);
+            } else {
+                useOnGround(stack);
             }
         }
+        if (attack(attack)) {
+            swung = true;
+        }
+        blockTicks();
         moveThings();
 
         out[0] = player.func_110143_aJ();
@@ -181,20 +221,127 @@ public final class McPlayer {
                         f.dx, f.dy, f.dz);
             }
         }
-        Block grass = Block.func_149684_b("grass"), tnt = Block.func_149684_b("tnt");
-        for (int i = placed.size() - 1; i >= 0; i--) {
-            int[] at = placed.get(i);
-            Block there = world.func_180495_p(new BlockPos(at[0], at[1], at[2])).func_177230_c();
-            if (there != grass && there != tnt) {
-                placed.remove(i); // blown up
-            } else {
-                n = thing(out, n, there == tnt ? THING_TNT : THING_GRASS, 0, at[0], at[1], at[2], 0, 0, 0);
+        if (player.func_70027_ad()) {
+            n = thing(out, n, THING_BURNING, 0, player.field_70165_t, player.field_70163_u, player.field_70161_v, 0, 0, 0);
+        }
+        Block grass = Block.func_149684_b("grass"), tnt = Block.func_149684_b("tnt"), fire = Block.func_149684_b("fire");
+        for (Iterator<BlockPos> it = cells.iterator(); it.hasNext();) {
+            BlockPos at = it.next();
+            Block there = world.func_180495_p(at).func_177230_c();
+            int kind = there == tnt ? THING_TNT : there == grass ? THING_GRASS : there == fire ? THING_FIRE : 0;
+            if (kind == 0) {
+                it.remove(); // blown up or burnt out
+                floors.remove(at);
+                continue;
             }
+            Double floor = kind == THING_FIRE ? floors.get(at) : null;
+            n = thing(out, n, kind, 0, at.func_177958_n(), floor == null ? at.func_177956_o() : floor.doubleValue(),
+                    at.func_177952_p(), 0, 0, 0);
         }
         out[7] = n;
+        if (out.length >= POSE + POSE_SIZE) {
+            pose(out, chosen, have && chosen == BOW && down);
+        }
         if (out[0] <= 0.0F) {
             clear();
             newPlayer(); // the game is told once, and a fresh one is ready for the next life
+        }
+    }
+
+    /* The block looked at, if it is one the game's code put there. */
+    private static BlockPos lookedAt() {
+        double yaw = Math.toRadians(player.field_70177_z), pitch = Math.toRadians(40.0);
+        double x = player.field_70165_t, y = player.field_70163_u + 1.62, z = player.field_70161_v;
+        MovingObjectPosition hit = world.func_72933_a(new Vec3(x, y, z), new Vec3(x - Math.sin(yaw) * Math.cos(pitch) * 4.5,
+                y - Math.sin(pitch) * 4.5, z + Math.cos(yaw) * Math.cos(pitch) * 4.5));
+        if (hit == null) {
+            return null;
+        }
+        BlockPos at = hit.func_178782_a();
+        return supports.contains(at) ? null : at;
+    }
+
+    /*
+     * The left button. On a block it breaks it, at the speed the game's own code gives for that block and
+     * what is held; on nothing it is one swing. True when it swung at nothing.
+     */
+    private static boolean attack(boolean down) {
+        boolean pressed = down && !attacked;
+        attacked = down;
+        BlockPos at = down ? lookedAt() : null;
+        if (at == null || !at.equals(breaking)) {
+            breaking = at;
+            broken = 0.0F;
+        }
+        if (at != null) {
+            player.func_71038_i();
+            broken += world.func_180495_p(at).func_177230_c().func_180647_a(player, world, at);
+            if (broken >= 1.0F) {
+                world.func_175698_g(at);
+                breaking = null;
+                broken = 0.0F;
+            }
+            return false;
+        }
+        if (pressed) {
+            player.func_71038_i();
+        }
+        return pressed;
+    }
+
+    /*
+     * The body as Minecraft's own player model has it: its boxes, its skin coordinates and its animation.
+     * Only the drawing is left to the Crash engine. Written as pixels to his right, up from his feet, and
+     * forward, with u and v from 0 to 1 over the skin.
+     */
+    private static void pose(float[] out, int chosen, boolean aiming) {
+        model.field_78120_m = player.field_71071_by.field_70462_a[chosen] == null ? 0 : 1;
+        model.field_78117_n = player.func_70093_af();
+        model.field_78118_o = aiming;
+        model.field_78093_q = false;
+        model.field_78095_p = player.func_70678_g(1.0F);
+        model.func_78087_a(player.field_70754_ba, player.field_70721_aZ, ++age, 0.0F, 0.0F, 0.0625F, player);
+        ModelRenderer[] parts = { model.field_78116_c, model.field_78115_e, model.field_178723_h,
+                model.field_178724_i, model.field_178721_j, model.field_178722_k };
+        int n = POSE;
+        for (ModelRenderer part : parts) {
+            Object box = part.field_78804_l.get(0);
+            for (TexturedQuad quad : (TexturedQuad[]) quads(box)) {
+                for (PositionTextureVertex v : quad.field_78239_a) {
+                    Vec3 p = v.field_78243_a;
+                    n = turned(out, n, part, p.field_72450_a, p.field_72448_b, p.field_72449_c);
+                    out[n++] = v.field_78241_b;
+                    out[n++] = v.field_78242_c;
+                }
+            }
+        }
+        turned(out, n, model.field_178723_h, -1.0, 9.0, -1.0); // the right hand
+    }
+
+    /* A model's point as ModelRenderer places it: about x, then y, then z, then moved to the joint. */
+    private static int turned(float[] out, int n, ModelRenderer part, double x, double y, double z) {
+        double s = Math.sin(part.field_78795_f), c = Math.cos(part.field_78795_f);
+        double y1 = y * c - z * s, z1 = y * s + z * c;
+        s = Math.sin(part.field_78796_g);
+        c = Math.cos(part.field_78796_g);
+        double x2 = x * c + z1 * s, z2 = z1 * c - x * s;
+        s = Math.sin(part.field_78808_h);
+        c = Math.cos(part.field_78808_h);
+        double x3 = x2 * c - y1 * s, y3 = x2 * s + y1 * c;
+        /* The model's y is down from the neck and its front is -z. */
+        out[n] = (float) -(x3 + part.field_78800_c);
+        out[n + 1] = (float) (24.0 - (y3 + part.field_78797_d));
+        out[n + 2] = (float) -(z2 + part.field_78798_e);
+        return n + 3;
+    }
+
+    private static Object quads(Object box) {
+        try {
+            Field field = box.getClass().getDeclaredField("field_78254_i");
+            field.setAccessible(true);
+            return field.get(box);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -215,51 +362,107 @@ public final class McPlayer {
         return n + 1;
     }
 
-    private static boolean air(BlockPos pos) {
-        Block there = world.func_180495_p(pos).func_177230_c();
-        return there != Block.func_149684_b("grass") && there != Block.func_149684_b("tnt");
+    private static int down(double v) {
+        return (int) Math.floor(v);
     }
 
-    /* A block in front of him, on top of those already there. */
-    private static boolean put(String name) {
-        double yaw = Math.toRadians(player.field_70177_z);
-        int x = (int) Math.floor(player.field_70165_t - Math.sin(yaw) * 1.4);
-        int z = (int) Math.floor(player.field_70161_v + Math.cos(yaw) * 1.4);
-        int y = (int) Math.floor(player.field_70163_u + 0.1);
-        if (x == (int) Math.floor(player.field_70165_t) && z == (int) Math.floor(player.field_70161_v)) {
-            return false;
+    /*
+     * Right click, in the order the game does it: the block looked at first, then the item on it. The Crash
+     * ground is no block to the game, so where the look meets it, unseen stone goes under that spot.
+     */
+    private static void useOnGround(ItemStack stack) {
+        double yaw = Math.toRadians(player.field_70177_z), pitch = Math.toRadians(40.0);
+        double x = player.field_70165_t, y = player.field_70163_u + 1.62, z = player.field_70161_v;
+        double dx = -Math.sin(yaw) * Math.cos(pitch) * 4.5, dy = -Math.sin(pitch) * 4.5,
+                dz = Math.cos(yaw) * Math.cos(pitch) * 4.5;
+        MovingObjectPosition hit = world.func_72933_a(new Vec3(x, y, z), new Vec3(x + dx, y + dy, z + dz));
+        double blockAt = 2.0, groundAt = 2.0;
+        if (hit != null) {
+            double hx = hit.field_72307_f.field_72450_a - x, hy = hit.field_72307_f.field_72448_b - y,
+                    hz = hit.field_72307_f.field_72449_c - z;
+            blockAt = Math.sqrt(hx * hx + hy * hy + hz * hz) / 4.5;
         }
-        for (int up = 0; up < 3; up++) {
-            BlockPos pos = new BlockPos(x, y + up, z);
-            if (air(pos)) {
-                world.func_175656_a(pos, Block.func_149684_b(name).func_176223_P());
-                placed.add(new int[] { x, y + up, z });
-                return true;
+        groundAt = ray(x, y, z, dx, dy, dz);
+        player.field_70125_A = 40.0F;
+        BlockPos on = null, made = null;
+        EnumFacing side = null;
+        if (hit != null && blockAt <= 1.0 && blockAt < groundAt + 0.02 && !supports.contains(hit.func_178782_a())) {
+            on = hit.func_178782_a();
+            side = hit.field_178784_b;
+        } else if (groundAt <= 1.0) {
+            double sx = x + dx * groundAt, sy = y + dy * groundAt, sz = z + dz * groundAt;
+            /* DOWN, UP, NORTH, SOUTH, WEST, EAST */
+            BlockPos space;
+            if (ray(sx - dx * 0.02, sy + 0.3, sz - dz * 0.02, 0.0, -0.45, 0.0) <= 1.0) {
+                side = EnumFacing.values()[1];
+                space = new BlockPos(down(sx), down(sy + 0.05), down(sz));
+                on = new BlockPos(space.func_177958_n(), space.func_177956_o() - 1, space.func_177952_p());
+            } else if (Math.abs(dx) > Math.abs(dz)) {
+                side = EnumFacing.values()[dx > 0 ? 4 : 5];
+                space = new BlockPos(down(sx - Math.signum(dx) * 0.05), down(sy), down(sz));
+                on = new BlockPos(space.func_177958_n() + (dx > 0 ? 1 : -1), space.func_177956_o(), space.func_177952_p());
+            } else {
+                side = EnumFacing.values()[dz > 0 ? 2 : 3];
+                space = new BlockPos(down(sx), down(sy), down(sz - Math.signum(dz) * 0.05));
+                on = new BlockPos(space.func_177958_n(), space.func_177956_o(), space.func_177952_p() + (dz > 0 ? 1 : -1));
+            }
+            if (world.func_180495_p(on).func_177230_c() == Block.func_149684_b("air")) {
+                supports.add(on);
+                made = on;
+                world.func_175656_a(on, Block.func_149684_b("stone").func_176223_P());
+            }
+            if (side == EnumFacing.values()[1]) {
+                floors.put(space, sy);
             }
         }
-        return false;
+        if (on != null) {
+            int before = cells.size();
+            IBlockState state = world.func_180495_p(on);
+            boolean used = state.func_177230_c().func_180639_a(world, on, state, player, side, 0.5F, 1.0F, 0.5F);
+            if (!used && (player.field_71071_by.field_70461_c == TNT || player.field_71071_by.field_70461_c == GRASS)) {
+                place(on, side, stack);
+            } else if (!used) {
+                stack.func_179546_a(player, world, on, side, 0.5F, 1.0F, 0.5F); // flint and steel's own code
+            }
+            if (made != null && cells.size() == before && !used) {
+                world.func_175698_g(made); // nothing took it
+                supports.remove(made);
+            }
+        }
+        player.field_70125_A = 0.0F;
     }
 
-    /* Flint and steel: the nearest TNT block within reach becomes the real lit TNT. */
-    private static boolean light() {
-        int[] best = null;
-        double nearest = 16.0;
-        Block tnt = Block.func_149684_b("tnt");
-        for (int[] at : placed) {
-            double dx = at[0] + 0.5 - player.field_70165_t, dy = at[1] - player.field_70163_u,
-                    dz = at[2] + 0.5 - player.field_70161_v, d = dx * dx + dy * dy + dz * dz;
-            if (d < nearest && world.func_180495_p(new BlockPos(at[0], at[1], at[2])).func_177230_c() == tnt) {
-                best = at;
-                nearest = d;
+    /*
+     * The block goes beside the face looked at. The game's own item does the same, but also asks the running
+     * server about saved block data, and that class needs a desktop library Android does not have.
+     */
+    private static void place(BlockPos on, EnumFacing side, ItemStack stack) {
+        int[][] step = { { 0, -1, 0 }, { 0, 1, 0 }, { 0, 0, -1 }, { 0, 0, 1 }, { -1, 0, 0 }, { 1, 0, 0 } };
+        int[] s = step[Arrays.asList(EnumFacing.values()).indexOf(side)];
+        BlockPos at = new BlockPos(on.func_177958_n() + s[0], on.func_177956_o() + s[1], on.func_177952_p() + s[2]);
+        boolean inside = at.func_177958_n() == down(player.field_70165_t) && at.func_177952_p() == down(player.field_70161_v)
+                && at.func_177956_o() >= down(player.field_70163_u) && at.func_177956_o() <= down(player.field_70163_u + 1.8);
+        if (!inside && world.func_180495_p(at).func_177230_c() == Block.func_149684_b("air")) {
+            String name = player.field_71071_by.field_70461_c == TNT ? "tnt" : "grass";
+            world.func_175656_a(at, Block.func_149684_b(name).func_176223_P());
+            stack.field_77994_a--;
+        }
+    }
+
+    /* What a server does for blocks that asked to be looked at again: fire burns, spreads and goes out. */
+    private static void blockTicks() {
+        time++;
+        for (BlockPos at : new ArrayList<BlockPos>(due.keySet())) {
+            if (when.get(at).longValue() > time) {
+                continue;
+            }
+            Block block = due.remove(at);
+            when.remove(at);
+            IBlockState state = world.func_180495_p(at);
+            if (state.func_177230_c() == block) {
+                block.func_180650_b(world, at, state, world.field_73012_v);
             }
         }
-        if (best == null) {
-            return false;
-        }
-        world.func_175698_g(new BlockPos(best[0], best[1], best[2]));
-        placed.remove(best);
-        world.func_72838_d(new EntityTNTPrimed(world, best[0] + 0.5, best[1], best[2] + 0.5, player));
-        return true;
     }
 
     private static void remove(Entity e) {
@@ -481,8 +684,34 @@ public final class McPlayer {
         @Override
         public List<AxisAlignedBB> func_72945_a(Entity entity, AxisAlignedBB area) {
             List<AxisAlignedBB> found = super.func_72945_a(entity, area); // placed blocks
+            for (Iterator<AxisAlignedBB> it = found.iterator(); it.hasNext();) {
+                AxisAlignedBB box = it.next(); // the unseen stone is walked through: the level is the floor
+                if (supports.contains(new BlockPos(down(box.field_72340_a), down(box.field_72338_b), down(box.field_72339_c)))) {
+                    it.remove();
+                }
+            }
             boxes(area, found);
             return found;
+        }
+
+        /* Every change to a block passes here. */
+        @Override
+        public boolean func_180501_a(BlockPos pos, IBlockState state, int flags) {
+            boolean set = super.func_180501_a(pos, state, flags);
+            BlockPos at = new BlockPos(pos.func_177958_n(), pos.func_177956_o(), pos.func_177952_p());
+            if (set && state.func_177230_c() == Block.func_149684_b("air")) {
+                supports.remove(at);
+            } else if (set && !supports.contains(at)) {
+                cells.add(at);
+            }
+            return set;
+        }
+
+        @Override
+        public void func_175684_a(BlockPos pos, Block block, int delay) {
+            BlockPos at = new BlockPos(pos.func_177958_n(), pos.func_177956_o(), pos.func_177952_p());
+            due.put(at, block);
+            when.put(at, time + Math.max(1, delay));
         }
 
         @Override

@@ -23,4 +23,8 @@ public abstract class World {
     public net.minecraft.world.chunk.Chunk func_72964_e(int x, int z) { return null; }
     public Explosion func_72885_a(Entity by, double x, double y, double z, float size, boolean fire, boolean smoke) { return null; }
     public EnumDifficulty func_175659_aa() { return null; }
+    public final java.util.Random field_73012_v = null;
+    public boolean func_180501_a(net.minecraft.util.BlockPos pos, net.minecraft.block.state.IBlockState state, int flags) { return false; }
+    public void func_175684_a(net.minecraft.util.BlockPos pos, net.minecraft.block.Block block, int delay) {}
+    public net.minecraft.util.MovingObjectPosition func_72933_a(net.minecraft.util.Vec3 from, net.minecraft.util.Vec3 to) { return null; }
 }

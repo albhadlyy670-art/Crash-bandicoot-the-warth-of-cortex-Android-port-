@@ -79,8 +79,11 @@ void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, 
 #define FIRST 8
 #define STRIDE 8
 #define THINGS 64
-#define OUT_SIZE (FIRST + STRIDE * THINGS)
-enum { THING_GRASS = 1, THING_TNT, THING_PRIMED, THING_ARROW, THING_BLAST, THING_SWING };
+#define POSE (FIRST + STRIDE * THINGS) /* Minecraft's player model: see McPlayer.pose */
+#define POSE_QUADS 36
+#define OUT_SIZE (POSE + POSE_QUADS * 4 * 5 + 3)
+enum { THING_GRASS = 1, THING_TNT, THING_PRIMED, THING_ARROW, THING_BLAST, THING_SWING, THING_FIRE, THING_BURNING };
+#define PUFFS 4 /* explosions whose smoke is showing */
 #define SPENT 32 /* arrows that have already hit something */
 
 static struct {
@@ -97,9 +100,11 @@ static struct {
     u32 last_hold;
     float swing;
     int spent[SPENT], nspent;
+    struct nuvec_s puff[PUFFS];
+    float puff_age[PUFFS], burn_wait;
+    int npuff;
     bool art, art_tried, drawing;
     Uint32 pull_ms;     /* when the bow began to be drawn */
-    float stride, walk; /* the legs: where they are, how far they swing */
 } m = { .level = -1, .health = 20 };
 
 static const char *const item_names[ITEMS] = { "DIAMOND SWORD", "BOW", "ARROWS", "TNT", "FLINT AND STEEL", "GRASS BLOCK" };
@@ -385,7 +390,7 @@ static void use_items(struct creature_s *c, u32 hold)
     }
     m.drawing = drawing;
     m.use = false;
-    if (!nw_android_mc_act(m.slot, use, act, OUT_SIZE)) {
+    if (!nw_android_mc_act(m.slot | ((hold & 0x10u) != 0 ? 0x100 : 0), use, act, OUT_SIZE) /* triangle: left click */) {
         return;
     }
     m.health = (int)(act[0] + 0.5f);
@@ -398,6 +403,8 @@ static void use_items(struct creature_s *c, u32 hold)
         struct nuvec_s at = to_world(t[2], t[3], t[4]);
         if ((int)t[0] == THING_BLAST) {
             blast(c, at);
+            m.puff[m.npuff % PUFFS] = at;
+            m.puff_age[m.npuff++ % PUFFS] = 0.001f;
         } else if ((int)t[0] == THING_SWING) {
             m.swing = 0.25f;
             strike(c, ahead(c, 0.45f), 0.35f);
@@ -516,9 +523,6 @@ void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
     c->obj.mom.z = (m.feet.z - m.prev.z) * (20.0f / 60.0f);
     c->obj.hdg = (u16)(s32)(atan2f(-sinf(m.yaw / 57.29578f), cosf(m.yaw / 57.29578f)) * 10430.378f);
     m.last_pos = c->obj.pos;
-    float speed = sqrtf(c->obj.mom.x * c->obj.mom.x + c->obj.mom.z * c->obj.mom.z) * 60.0f; /* units a second */
-    m.walk = SDL_min(speed / 2.0f, 1.0f);
-    m.stride += speed * dt * 4.5f;
     if (m.health <= 0) {
         KillPlayer(&c->obj, 1);
         m.health = 20;
@@ -535,6 +539,20 @@ void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
             m.spent[m.nspent++ % SPENT] = (int)t[1];
         }
     }
+    for (int i = 0; i < PUFFS; i++) {
+        if (m.puff_age[i] > 0.0f && (m.puff_age[i] += dt) > 0.8f) {
+            m.puff_age[i] = 0.0f;
+        }
+    }
+    if ((m.burn_wait -= dt) <= 0.0f) { /* fire against crates and enemies */
+        m.burn_wait = 0.5f;
+        for (int i = 0; i < (int)act[7] && i < THINGS; i++) {
+            const float *t = &act[FIRST + i * STRIDE];
+            if ((int)t[0] == THING_FIRE) {
+                strike(c, to_world(t[2] + 0.5f, t[3] + 0.5f, t[4] + 0.5f), 0.3f);
+            }
+        }
+    }
     if (m.ground_y - feet.y > 15.0f) {
         KillPlayer(&c->obj, 1);
         m.ground_y = feet.y;
@@ -543,9 +561,10 @@ void nw_mcp_move(struct creature_s *c, struct nupad_s *pad)
 
 /* --- drawing, with the textures in the user's own jar ------------------------------------------ */
 
-#define MAX_VERTS 49152
+#define MAX_VERTS 98304
 #define PIXEL (0.9375f / 32.0f) /* a skin pixel in Crash units: the model is 32 high */
 #define ARROWS_DRAWN 8
+#define FIRES_DRAWN 8
 
 static NwVuSpriteVertex verts[MAX_VERTS];
 static int nverts;
@@ -632,16 +651,8 @@ static void item(const Frame *f, int u, float size, int grip_x, int grip_y)
     }
 }
 
-/* One arm or leg of the skin: its own 16 by 16 piece begins at u, v. */
-static void limb_uv(short uv[6][4], int u, int v)
-{
-    const short from[6][4] = { { (short)(u + 4), (short)(v + 4), 4, 12 }, { (short)(u + 12), (short)(v + 4), 4, 12 },
-                               { (short)u, (short)(v + 4), 4, 12 },       { (short)(u + 8), (short)(v + 4), 4, 12 },
-                               { (short)(u + 4), (short)v, 4, 4 },        { (short)(u + 8), (short)v, 4, 4 } };
-    memcpy(uv, from, sizeof(from));
-}
-
-/* The player, where Crash's creature stands. "Right" is the player's own right hand. */
+/* The player, where Crash's creature stands: the shape, skin places and pose are Minecraft's own model's.
+   "Right" is the player's own right hand. */
 static void body(const struct creature_s *c, bool pulling)
 {
     float yaw = m.yaw / 57.29578f;
@@ -649,31 +660,30 @@ static void body(const struct creature_s *c, bool pulling)
                 { cosf(yaw), 0.0f, sinf(yaw) }, /* the engine's world is left handed */
                 { 0.0f, 1.0f, 0.0f },
                 { -sinf(yaw), 0.0f, cosf(yaw) } };
-    static const short head[6][4] = { { 8, 8, 8, 8 },  { 24, 8, 8, 8 }, { 0, 8, 8, 8 },
-                                      { 16, 8, 8, 8 }, { 8, 0, 8, 8 },  { 16, 0, 8, 8 } };
-    static const short trunk[6][4] = { { 20, 20, 8, 12 }, { 32, 20, 8, 12 }, { 16, 20, 4, 12 },
-                                       { 28, 20, 4, 12 }, { 20, 16, 8, 4 },  { 28, 16, 8, 4 } };
-    short arm_r[6][4], arm_l[6][4], leg_r[6][4], leg_l[6][4];
-    limb_uv(arm_r, 40, 16), limb_uv(arm_l, 32, 48), limb_uv(leg_r, 0, 16), limb_uv(leg_l, 16, 48);
-    float p = PIXEL, step = sinf(m.stride) * 0.9f * m.walk;
-    float right_arm = -step * 0.7f, left_arm = step * 0.7f; /* a positive swing lifts it forward */
-    if (pulling) {
-        right_arm = left_arm = 1.5708f;
-    } else if (m.swing > 0.0f) {
-        right_arm = 0.4f + 1.6f * sinf(m.swing / 0.25f * 3.14159f);
-    } else {
-        right_arm += 0.3f; /* holding something */
+    static const int order[6] = { 0, 1, 2, 0, 2, 3 };
+    float p = PIXEL;
+    const float *quad = &act[POSE];
+    for (int q = 0; q < POSE_QUADS && nverts + 6 <= MAX_VERTS; q++, quad += 20) {
+        /* A little in from the piece's edges, so its neighbours in the picture do not show. */
+        float mu = (quad[3] + quad[8] + quad[13] + quad[18]) * 0.25f;
+        float mv = (quad[4] + quad[9] + quad[14] + quad[19]) * 0.25f;
+        static const float light[6] = { 0.65f, 0.65f, 0.5f, 1.0f, 0.85f, 0.75f }; /* ModelBox's order */
+        for (int k = 0; k < 6; k++) {
+            const float *in = &quad[order[k] * 5];
+            struct nuvec_s at = at_(&f, in[0] * p, in[1] * p, in[2] * p);
+            NwVuSpriteVertex *v = &verts[nverts++];
+            memset(v, 0, sizeof(*v));
+            v->pos[0] = at.x, v->pos[1] = at.y, v->pos[2] = at.z, v->pos[3] = 1.0f;
+            v->tex[0] = (in[3] + (in[3] < mu ? 0.0002f : -0.0002f) * 4.0f) * 64.0f / 256.0f * 4096.0f;
+            v->tex[1] = (in[4] + (in[4] < mv ? 0.0002f : -0.0002f) * 4.0f) * 64.0f / 256.0f * 4096.0f;
+            v->col[0] = v->col[1] = v->col[2] = (uint8_t)(128.0f * light[q % 6]), v->col[3] = 0x80;
+        }
     }
-    box(&f, -4 * p, 24 * p, -4 * p, 4 * p, 32 * p, 4 * p, 0, 0, head);
-    box(&f, -4 * p, 12 * p, -2 * p, 4 * p, 24 * p, 2 * p, 0, 0, trunk);
-    box(&f, 4 * p, 12 * p, -2 * p, 8 * p, 24 * p, 2 * p, 22 * p, right_arm, arm_r);
-    box(&f, -8 * p, 12 * p, -2 * p, -4 * p, 24 * p, 2 * p, 22 * p, left_arm, arm_l);
-    box(&f, 0, 0, -2 * p, 4 * p, 12 * p, 2 * p, 12 * p, step, leg_r);
-    box(&f, -4 * p, 0, -2 * p, 0, 12 * p, 2 * p, 12 * p, -step, leg_l);
 
     /* What he holds, in the right hand: the end of the arm, which turns about its shoulder. */
     Frame hand = f;
-    hand.origin = at_(&f, 6 * p, 22 * p - cosf(right_arm) * 9 * p, sinf(right_arm) * 9 * p);
+    const float *at_hand = &act[POSE + POSE_QUADS * 4 * 5];
+    hand.origin = at_(&f, at_hand[0] * p, at_hand[1] * p, at_hand[2] * p);
     if (m.slot == 3 || m.slot == 5) { /* a block */
         if (m.counts[m.slot] > 0) {
             const Frame held_f = hand;
@@ -721,6 +731,61 @@ static void arrow(struct nuvec_s tip, struct nuvec_s way)
     }
 }
 
+/* A w by h piece of the picture standing in `f`, s a texel, drawn texel by texel so the clear ones
+   stay clear; both faces. */
+static void sprite(const Frame *f, int u, int v, int w, int h, float s)
+{
+    static const int order[12] = { 0, 1, 2, 1, 3, 2, 0, 2, 1, 1, 2, 3 };
+    for (int j = 0; j < h; j++) {
+        for (int i = 0; i < w; i++) {
+            if ((art[(v + j) * 256 + u + i] >> 24) < 128 || nverts + 12 > MAX_VERTS) {
+                continue;
+            }
+            float x = (i - w * 0.5f) * s, y = (h - 1 - j) * s;
+            for (int k = 0; k < 12; k++) {
+                struct nuvec_s p = at_(f, x + ((order[k] & 1) ? s : 0.0f), y + ((order[k] & 2) ? s : 0.0f), 0.0f);
+                NwVuSpriteVertex *to = &verts[nverts++];
+                memset(to, 0, sizeof(*to));
+                to->pos[0] = p.x, to->pos[1] = p.y, to->pos[2] = p.z, to->pos[3] = 1.0f;
+                to->tex[0] = (u + i + 0.5f) / 256.0f * 4096.0f;
+                to->tex[1] = (v + j + 0.5f) / 256.0f * 4096.0f;
+                to->col[0] = to->col[1] = to->col[2] = to->col[3] = 0x80;
+            }
+        }
+    }
+}
+
+/* The game's flames, two sheets crossed, on a square `wide` across whose middle is at the foot. */
+static void flames(struct nuvec_s foot, float wide)
+{
+    int frame = (int)(SDL_GetTicks() / 100) % 8;
+    for (int k = 0; k < 2; k++) {
+        const Frame f = { foot, { 0.707f, 0.0f, k ? -0.707f : 0.707f }, { 0, 1, 0 }, { 0, 0, 1 } };
+        sprite(&f, frame * 16, 168, 16, 16, wide / 16.0f);
+    }
+}
+
+/* The smoke of an explosion: puffs that spread and thin out. */
+static void puffs(void)
+{
+    for (int i = 0; i < PUFFS; i++) {
+        float age = m.puff_age[i];
+        if (age <= 0.0f) {
+            continue;
+        }
+        int picture = 7 - SDL_min((int)(age / 0.1f), 7);
+        for (int k = 0; k < 12; k++) {
+            float a = k * 2.4f, r = (0.2f + age) * (0.4f + 0.05f * k);
+            const Frame f = { { m.puff[i].x + cosf(a) * r, m.puff[i].y + 0.08f * (k % 5) + age * 0.2f,
+                                m.puff[i].z + sinf(a) * r },
+                              { cosf(GameCam[0].yrot / 10430.378f), 0.0f, -sinf(GameCam[0].yrot / 10430.378f) },
+                              { 0, 1, 0 },
+                              { 0, 0, 1 } };
+            sprite(&f, picture * 8, 192, 8, 8, 0.05f);
+        }
+    }
+}
+
 static bool material(void)
 {
     if (mtl) {
@@ -763,7 +828,7 @@ void nw_mcp_draw(struct creature_s *c)
         return;
     }
     nverts = 0;
-    int arrows = 0;
+    int arrows = 0, fires = 0;
     for (int i = 0; i < (int)act[7] && i < THINGS; i++) {
         const float *t = &act[FIRST + i * STRIDE];
         int kind = (int)t[0];
@@ -782,11 +847,16 @@ void nw_mcp_draw(struct creature_s *c)
             }
         } else if (kind == THING_ARROW && !spent((int)t[1]) && arrows++ < ARROWS_DRAWN) {
             arrow(at, (struct nuvec_s){ t[5], t[6], t[7] });
+        } else if (kind == THING_FIRE && fires++ < FIRES_DRAWN) {
+            flames(to_world(t[2] + 0.5f, t[3], t[4] + 0.5f), 0.55f);
+        } else if (kind == THING_BURNING) {
+            flames((struct nuvec_s){ c->obj.pos.x, c->obj.pos.y + c->obj.bot * c->obj.SCALE, c->obj.pos.z }, 0.6f);
         }
     }
     if (!c->obj.invisible) {
         body(c, m.drawing);
     }
+    puffs();
     if (nverts) {
         struct rndrstream_s *rs = &mtl->rs;
         NwVuSpriteVertex *v = NULL;
