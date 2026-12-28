@@ -7,6 +7,7 @@
 
 #include "game/creature.h"
 #include "game/gametypes.h"
+#include "gamelib/terrain.h"
 #include "numath/nuvec.h"
 #include "nups2/ps2ctl.h"
 
@@ -20,6 +21,14 @@ extern struct cammtx_s GameCam[];
 extern struct cursor_s Cursor;
 extern s32 warp_level, last_hub;
 extern f32 tumble_time, tumble_duration, vtog_time, vtog_duration;
+extern TerrainSetType *CurTerr;
+extern struct nuvec_s WallSplList[];
+extern s32 WallSplCount;
+extern struct cratecube_s Crate[];
+extern struct crategroup_s CrateGroup[];
+extern s32 CRATEGROUPCOUNT;
+extern s32 GetCrateType(struct cratecube_s *crt, s32 flags);
+extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 
 #define WARP_ROOM 0x25
 #define PER_UNIT 2.0f
@@ -30,7 +39,9 @@ extern f32 tumble_time, tumble_duration, vtog_time, vtog_duration;
 static struct {
     bool made, jump;
     int level;
-    float origin_y, acc, yaw;
+    float origin_y, acc, yaw, ground_y;
+    int reload;
+    struct nuvec_s loaded_at;
     Uint64 last_ns;
     struct nuvec_s feet, prev, last_pos;
 } z;
@@ -48,6 +59,170 @@ static bool held(void)
     return Cursor.wait != 0 ||
            (Cursor.menu != -1 && Cursor.menu != 0x1F && Cursor.menu != 0x21 && Cursor.menu != 0x10);
 }
+#endif
+
+#ifdef __ANDROID__
+#define REACH 4.0f /* collision gathered this far round him, Crash units */
+#define MAX_TRIS 2000
+
+static float tris[MAX_TRIS * 9];
+static int ntris;
+static float base_y; /* Crash height that sits at BASE_Y blocks */
+
+static struct nuvec_s to_blocks(struct nuvec_s w)
+{
+    return (struct nuvec_s){ w.x * PER_UNIT, (w.y - base_y) * PER_UNIT + BASE_Y, w.z * PER_UNIT };
+}
+
+/* Wound so that the normal agrees with `out`: that says which side is solid. */
+static void triangle(struct nuvec_s a, struct nuvec_s b, struct nuvec_s c, struct nuvec_s out)
+{
+    if (ntris >= MAX_TRIS) {
+        return;
+    }
+    struct nuvec_s v[3] = { to_blocks(a), to_blocks(b), to_blocks(c) };
+    float ux = v[1].x - v[0].x, uy = v[1].y - v[0].y, uz = v[1].z - v[0].z;
+    float wx = v[2].x - v[0].x, wy = v[2].y - v[0].y, wz = v[2].z - v[0].z;
+    float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+    if (nx * out.x + ny * out.y + nz * out.z < 0.0f) {
+        struct nuvec_s t = v[1];
+        v[1] = v[2];
+        v[2] = t;
+    }
+    float *to = &tris[ntris++ * 9];
+    for (int i = 0; i < 3; i++) {
+        to[i * 3] = v[i].x, to[i * 3 + 1] = v[i].y, to[i * 3 + 2] = v[i].z;
+    }
+}
+
+/* v turned by a platform's matrix, without its translation. */
+static struct nuvec_s rotate(struct nuvec_s v, const struct numtx_s *r)
+{
+    return (struct nuvec_s){ v.x * r->_00 + v.y * r->_10 + v.z * r->_20, v.x * r->_01 + v.y * r->_11 + v.z * r->_21,
+                             v.x * r->_02 + v.y * r->_12 + v.z * r->_22 };
+}
+
+/* plat: the platform's number, or -1 for the fixed level. A platform's bounds are relative to its
+   Location, which moves with it; the level's are in the world. */
+static void situation(const TerrainSituType *situ, struct nuvec_s at, int plat)
+{
+    if (situ->type == -1 || !situ->model) {
+        return;
+    }
+    float x = at.x - situ->Location.x, z = at.z - situ->Location.z;
+    const struct numtx_s *turn = NULL;
+    if (plat >= 0 && CurTerr->platdata[plat].status.bit.rotate) {
+        turn = CurTerr->platdata[plat].curmtx;
+    }
+    if (!turn) {
+        float cx = plat < 0 ? at.x : x, cz = plat < 0 ? at.z : z;
+        if (cx + REACH < situ->min.x || cx - REACH > situ->max.x || cz + REACH < situ->min.z ||
+            cz - REACH > situ->max.z) {
+            return;
+        }
+    } else if (fabsf(x) > REACH + 8.0f || fabsf(z) > REACH + 8.0f) {
+        return;
+    }
+    const TerrainGroupType *g = (const TerrainGroupType *)situ->model;
+    while (g->start >= 0) {
+        const tertype *ter = (const tertype *)(g + 1);
+        for (int i = 0; i < g->count; i++, ter++) {
+            if (ter->info[1] != 0 || (!turn && (x + REACH < ter->minx || x - REACH > ter->maxx ||
+                                                z + REACH < ter->minz || z - REACH > ter->maxz))) {
+                continue;
+            }
+            struct nuvec_s p[4], n0 = ter->norm[0], n1 = ter->norm[1];
+            bool quad = n1.y < 65535.0f;
+            for (int k = 0; k < 4; k++) {
+                p[k] = turn ? rotate(ter->pnts[k], turn) : ter->pnts[k];
+                p[k].x += situ->Location.x;
+                p[k].y += situ->Location.y;
+                p[k].z += situ->Location.z;
+            }
+            if (turn) {
+                n0 = rotate(n0, turn);
+                if (quad) n1 = rotate(n1, turn);
+            }
+            triangle(p[0], p[1], p[2], n0);
+            if (quad) {
+                triangle(p[3], p[2], p[1], n1);
+            }
+        }
+        g = (const TerrainGroupType *)ter;
+    }
+}
+
+/* A vertical rectangle from a to b, facing out. */
+static void wall(struct nuvec_s a, struct nuvec_s b, float y0, float y1, struct nuvec_s out)
+{
+    struct nuvec_s a0 = { a.x, y0, a.z }, b0 = { b.x, y0, b.z }, a1 = { a.x, y1, a.z }, b1 = { b.x, y1, b.z };
+    triangle(a0, b0, b1, out);
+    triangle(a0, b1, a1, out);
+}
+
+static void crates(struct nuvec_s at)
+{
+    const struct crategroup_s *group = CrateGroup;
+    for (int i = 0; i < CRATEGROUPCOUNT; i++, group++) {
+        struct cratecube_s *crate = &Crate[group->iCrate];
+        for (int j = 0; j < group->nCrates; j++, crate++) {
+            s32 type = crate->on ? GetCrateType(crate, 0) : -1;
+            if (type == -1 || type == 0 || fabsf(crate->pos.x - at.x) > 3.0f || fabsf(crate->pos.z - at.z) > 3.0f) {
+                continue;
+            }
+            static const float side[4][2] = { { -0.25f, -0.25f }, { 0.25f, -0.25f }, { 0.25f, 0.25f }, { -0.25f, 0.25f } };
+            struct nuvec_s p[4];
+            for (int k = 0; k < 4; k++) {
+                struct nuvec_s o = { side[k][0], 0.0f, side[k][1] };
+                NuVecRotateY(&o, &o, group->angle);
+                p[k] = (struct nuvec_s){ crate->pos.x + o.x, crate->pos.y, crate->pos.z + o.z };
+            }
+            float y0 = crate->pos.y, y1 = y0 + 0.5f;
+            for (int k = 0; k < 4; k++) {
+                struct nuvec_s a = p[k], b = p[(k + 1) & 3];
+                struct nuvec_s out = { (a.x + b.x) * 0.5f - crate->pos.x, 0.0f, (a.z + b.z) * 0.5f - crate->pos.z };
+                wall(a, b, y0, y1, out);
+            }
+            struct nuvec_s q[4] = { p[0], p[1], p[2], p[3] };
+            for (int k = 0; k < 4; k++) q[k].y = y1;
+            struct nuvec_s up = { 0.0f, 1.0f, 0.0f };
+            triangle(q[0], q[1], q[2], up);
+            triangle(q[0], q[2], q[3], up);
+        }
+    }
+}
+
+static void surfaces(struct nuvec_s at)
+{
+    ntris = 0;
+    if (CurTerr) {
+        const TerrainGroupType *grp = &CurTerr->terrgroup[256]; /* the moving platforms */
+        for (int i = 0; i < grp->count; i++) {
+            const TerrainSituType *situ = &CurTerr->terr[CurTerr->terrlist[grp->start + i]];
+            int id = situ->info;
+            if (id >= 0 && id < 128 && CurTerr->platdata[id].curmtx) {
+                situation(situ, at, id);
+            }
+        }
+        for (int g = 0; g < CurTerr->terrgroupcnt && g < 256; g++) {
+            grp = &CurTerr->terrgroup[g];
+            for (int i = 0; i < grp->count; i++) {
+                situation(&CurTerr->terr[CurTerr->terrlist[grp->start + i]], at, -1);
+            }
+        }
+    }
+    crates(at);
+    for (int i = 0; i + 1 < WallSplCount; i += 2) { /* the level's invisible walls */
+        struct nuvec_s a = WallSplList[i], b = WallSplList[i + 1];
+        struct nuvec_s out = { b.z - a.z, 0.0f, a.x - b.x };
+        wall(a, b, at.y - 8.0f, at.y + 20.0f, out);
+    }
+    struct nuvec_s c = to_blocks(at);
+    nw_zc_link_surfaces(tris, ntris, c.x, c.y, c.z);
+    z.loaded_at = at;
+    z.reload = 10;
+}
+
 #endif
 
 void nw_zc_off(void)
@@ -79,7 +254,9 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.feet = z.prev = feet;
         z.acc = 0.0f;
         z.jump = false;
-        nw_zc_link_place(feet.x * PER_UNIT, BASE_Y, feet.z * PER_UNIT);
+        z.ground_y = base_y = feet.y;
+        nw_zc_link_place(feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
+        surfaces(feet);
         z.made = true;
     }
     u32 hold = pad && !c->freeze ? pad->paddata : 0;
@@ -94,6 +271,10 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
             forward = 1.0f;
             z.yaw = atan2f(-stick.x, stick.z) * 57.29578f;
         }
+        float dx = z.feet.x - z.loaded_at.x, dy = z.feet.y - z.loaded_at.y, dz = z.feet.z - z.loaded_at.z;
+        if (--z.reload <= 0 || dx * dx + dy * dy + dz * dz > 1.0f) {
+            surfaces(z.feet);
+        }
         float out[4];
         if (!nw_zc_link_tick(forward, z.yaw, z.jump || (hold & 0x40u), (hold & 0x02u) != 0, (hold & 0x20u) != 0,
                              out)) {
@@ -104,6 +285,14 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.prev = z.feet;
         z.feet = (struct nuvec_s){ out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
         c->obj.ground = out[3] != 0.0f;
+        if (out[3] != 0.0f) {
+            z.ground_y = z.feet.y;
+        }
+        if (z.ground_y - z.feet.y > 12.0f) { /* fell out of the level */
+            KillPlayer(&c->obj, 1);
+            z.made = false;
+            return;
+        }
     }
     z.acc = SDL_min(z.acc, TICK);
     float t = SDL_clamp(z.acc / TICK, 0.0f, 1.0f);
