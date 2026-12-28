@@ -178,6 +178,17 @@ public class CrashBridge implements ClientModInitializer {
             player.yaw = Float.parseFloat(in[6]);
             player.pitch = Float.parseFloat(in[12]);
             player.stepHeight = 1.0f; // Crash's slopes become whole-block steps
+            player.abilities.flying = false; // two taps on jump would start creative flight
+            if (server0(client) != null) {
+                MinecraftServer running = server0(client);
+                // The server checks every step the player takes, so it must be able to take the same ones.
+                running.execute(() -> {
+                    for (ServerPlayerEntity p : running.getPlayerManager().getPlayerList()) {
+                        p.stepHeight = 1.0f;
+                        p.abilities.flying = false;
+                    }
+                });
+            }
             fov = Double.parseDouble(in[13]);
             client.options.bobView = false; // it would slide the blocks against Crash's picture
             float ahead = Float.parseFloat(in[5]), side = Float.parseFloat(in[11]);
@@ -219,7 +230,7 @@ public class CrashBridge implements ClientModInitializer {
             }
         }
         for (Map.Entry<BlockPos, BlockState> e : wanted.entrySet()) {
-            if (world.getBlockState(e.getKey()).isAir()) {
+            if (world.getBlockState(e.getKey()).isAir() && !inside(server, e.getKey())) {
                 world.setBlockState(e.getKey(), e.getValue(), 2);
             }
         }
@@ -266,8 +277,26 @@ public class CrashBridge implements ClientModInitializer {
                 if (out.get(pos) != Blocks.BARRIER.getDefaultState()) {
                     out.put(pos, block);
                 }
+                if (floor) { // two thick, so that there is always something underfoot
+                    out.put(pos.down(), block);
+                }
             }
         }
+    }
+
+    private static MinecraftServer server0(MinecraftClient client) {
+        return client.getServer();
+    }
+
+    /** Is this block where a player's body is now? A barrier put there traps him or drops him through. */
+    private static boolean inside(MinecraftServer server, BlockPos pos) {
+        for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+            if (pos.getX() + 1 > p.x - 0.35 && pos.getX() < p.x + 0.35 && pos.getZ() + 1 > p.z - 0.35
+                    && pos.getZ() < p.z + 0.35 && pos.getY() + 1 > p.y + 0.05 && pos.getY() < p.y + 1.8) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void keys(GameOptions options, boolean forward, boolean jump, boolean sprint, boolean sneak) {
