@@ -2,7 +2,7 @@
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
 #include "gameplay/zcraft.h"
-#include "gameplay/kratos.h
+#include "gameplay/kratos.h"
 
 #include <SDL3/SDL.h>
 
