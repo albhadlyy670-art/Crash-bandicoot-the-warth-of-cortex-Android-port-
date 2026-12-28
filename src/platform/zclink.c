@@ -14,6 +14,8 @@
 
 #define PORT 25599
 #define LOST_MS 1000
+#define BUILD_MS 5000 /* the first answer waits for Minecraft to build */
+#define PER_PACKET 40
 
 static int sock = -1;
 static int place_id;
@@ -92,10 +94,27 @@ bool nw_zc_link_tick(float forward, float yaw, bool jump, bool sprint, bool snea
     send_text(text);
     drain();
     Uint64 heard = position_at ? position_at : placed_at;
-    if (SDL_GetTicks() - heard > LOST_MS) {
+    if (SDL_GetTicks() - heard > (position_at ? LOST_MS : BUILD_MS)) {
         return false;
     }
     memcpy(out, last, sizeof(last));
     return true;
 }
 
+
+void nw_zc_link_surfaces(const float *triangles, int count, float cx, float cy, float cz)
+{
+    static int batch;
+    char text[6000];
+    int parts = count ? (count + PER_PACKET - 1) / PER_PACKET : 1;
+    batch++;
+    for (int part = 0; part < parts; part++) {
+        int at = SDL_snprintf(text, sizeof(text), "S %d %d %d %d %.1f %.1f %.1f", place_id, batch, part, parts, cx, cy, cz);
+        for (int i = part * PER_PACKET; i < count && i < (part + 1) * PER_PACKET; i++) {
+            for (int k = 0; k < 9 && at < (int)sizeof(text) - 16; k++) {
+                at += SDL_snprintf(text + at, sizeof(text) - (size_t)at, " %.2f", triangles[i * 9 + k]);
+            }
+        }
+        send_text(text);
+    }
+}
