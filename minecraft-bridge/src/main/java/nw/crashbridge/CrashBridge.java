@@ -5,8 +5,17 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import net.fabricmc.api.ClientModInitializer;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.world.dimension.DimensionType;
 import net.minecraft.client.gui.screen.GameMenuScreen;
 import net.minecraft.client.network.ClientPlayerEntity;
 import net.minecraft.client.options.GameOptions;
@@ -20,6 +29,7 @@ import org.apache.logging.log4j.Logger;
  * player moves with them, and its position goes back.
  *   in:  "HI"  or  "T place px py pz forward yaw jump sprint sneak"
  *   out: "HI ready"  or  "P place x y z onGround"
+ *   in:  "S place batch part parts cx cy cz triangles..." : the level, built here out of barriers and slabs
  */
 public class CrashBridge implements ClientModInitializer {
     private static final int PORT = 25599;
@@ -32,7 +42,17 @@ public class CrashBridge implements ClientModInitializer {
     private static volatile String position;
 
     private static int place = -1;
-    private static double offX, offY, offZ;
+    private static double offX, offZ;
+    private static volatile Level level;
+    private static Level built;
+    private static boolean arrived;
+    private static final Map<BlockPos, BlockState> placed = new HashMap<>(); // server thread only
+
+    private static class Level {
+        int place, batch;
+        double cx, cy, cz;
+        String[][] parts;
+    }
     private static boolean driving;
 
     @Override
@@ -45,7 +65,9 @@ public class CrashBridge implements ClientModInitializer {
     private static void listen() {
         try (DatagramSocket socket = new DatagramSocket(PORT, InetAddress.getByName("127.0.0.1"))) {
             LOG.info("listening for Crash on port " + PORT);
-            byte[] buffer = new byte[512];
+            socket.setReceiveBufferSize(1 << 20);
+            byte[] buffer = new byte[8192];
+            Level next = null;
             while (true) {
                 DatagramPacket in = new DatagramPacket(buffer, buffer.length);
                 socket.receive(in);
@@ -61,6 +83,28 @@ public class CrashBridge implements ClientModInitializer {
                     }
                     input = part;
                     inputAt = System.currentTimeMillis();
+                }
+                if (part[0].equals("S") && part.length >= 8) {
+                    int place = Integer.parseInt(part[1]), batch = Integer.parseInt(part[2]);
+                    if (next == null || next.place != place || next.batch != batch) {
+                        next = new Level();
+                        next.place = place;
+                        next.batch = batch;
+                        next.cx = Double.parseDouble(part[5]);
+                        next.cy = Double.parseDouble(part[6]);
+                        next.cz = Double.parseDouble(part[7]);
+                        next.parts = new String[Integer.parseInt(part[4])][];
+                    }
+                    next.parts[Integer.parseInt(part[3])] = part;
+                    boolean whole = true;
+                    for (String[] p : next.parts) {
+                        whole &= p != null;
+                    }
+                    if (whole) {
+                        level = next;
+                        next = null;
+                    }
+                    continue;
                 }
                 String reply = part[0].equals("T") ? position : state;
                 if (reply != null) {
@@ -98,16 +142,117 @@ public class CrashBridge implements ClientModInitializer {
             if (wanted != place) {
                 // Crash's starting point is wherever the Minecraft player is standing now.
                 place = wanted;
-                offX = Double.parseDouble(in[2]) - player.x;
-                offY = Double.parseDouble(in[3]) - player.y;
-                offZ = Double.parseDouble(in[4]) - player.z;
+                // Whole blocks, so the level stays lined up with Minecraft's grid. Height is not shifted.
+                offX = Math.floor(Double.parseDouble(in[2]) - player.x);
+                offZ = Math.floor(Double.parseDouble(in[4]) - player.z);
+                arrived = false;
+                built = null;
+            }
+            Level now = level;
+            MinecraftServer server = client.getServer();
+            if (server != null && now != null && now != built && now.place == place) {
+                boolean first = built == null;
+                built = now;
+                double ox = offX, oz = offZ;
+                double x = Double.parseDouble(in[2]) - ox, y = Double.parseDouble(in[3]), z = Double.parseDouble(in[4]) - oz;
+                server.execute(() -> build(server, now, ox, oz, first, x, y, z));
+            }
+            // Wait until the teleport has reached this side.
+            if (!arrived) {
+                arrived = built != null && Math.abs(player.x - (Double.parseDouble(in[2]) - offX)) < 2
+                        && Math.abs(player.y - Double.parseDouble(in[3])) < 3
+                        && Math.abs(player.z - (Double.parseDouble(in[4]) - offZ)) < 2;
+                if (!arrived) {
+                    position = null;
+                    return;
+                }
             }
             player.yaw = Float.parseFloat(in[6]);
             keys(client.options, Float.parseFloat(in[5]) > 0, in[7].equals("1"), in[8].equals("1"), in[9].equals("1"));
             position = String.format(Locale.ROOT, "P %d %.4f %.4f %.4f %d", place,
-                    player.x + offX, player.y + offY, player.z + offZ, player.onGround ? 1 : 0);
+                    player.x + offX, player.y, player.z + offZ, player.onGround ? 1 : 0);
         } catch (NumberFormatException ignored) {
             // a damaged packet
+        }
+    }
+
+    /** On the server thread: makes the blocks near the player match Crash's triangles. */
+    private static void build(MinecraftServer server, Level data, double ox, double oz, boolean first,
+            double x, double y, double z) {
+        ServerWorld world = server.getWorld(DimensionType.OVERWORLD);
+        Map<BlockPos, BlockState> wanted = new HashMap<>();
+        for (String[] p : data.parts) {
+            for (int i = 8; i + 8 < p.length; i += 9) {
+                double[] v = new double[9];
+                for (int k = 0; k < 9; k++) {
+                    v[k] = Double.parseDouble(p[i + k]) - (k % 3 == 0 ? ox : k % 3 == 2 ? oz : 0);
+                }
+                voxels(wanted, v, data.cx - ox, data.cy, data.cz - oz);
+            }
+        }
+        for (BlockPos pos : placed.keySet()) {
+            if (!wanted.containsKey(pos)) {
+                world.setBlockState(pos, Blocks.AIR.getDefaultState(), 2);
+            }
+        }
+        for (Map.Entry<BlockPos, BlockState> e : wanted.entrySet()) {
+            if (placed.get(e.getKey()) != e.getValue()) {
+                world.setBlockState(e.getKey(), e.getValue(), 2);
+            }
+        }
+        placed.clear();
+        placed.putAll(wanted);
+        if (first) {
+            LOG.info("built " + wanted.size() + " blocks, moving the player there");
+            for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                p.abilities.invulnerable = true;
+                p.networkHandler.requestTeleport(x, y, z, p.yaw, p.pitch);
+            }
+        }
+    }
+
+    /** Points all over one triangle, each turned into the block just behind the surface. */
+    private static void voxels(Map<BlockPos, BlockState> out, double[] v, double cx, double cy, double cz) {
+        double ux = v[3] - v[0], uy = v[4] - v[1], uz = v[5] - v[2];
+        double wx = v[6] - v[0], wy = v[7] - v[1], wz = v[8] - v[2];
+        double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+        double length = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (length < 1e-6) {
+            return;
+        }
+        nx /= length;
+        ny /= length;
+        nz /= length;
+        double longest = Math.max(Math.sqrt(ux * ux + uy * uy + uz * uz), Math.sqrt(wx * wx + wy * wy + wz * wz));
+        int steps = (int) Math.min(400, Math.ceil(longest * 3) + 1);
+        boolean floor = ny > 0.6;
+        for (int a = 0; a <= steps; a++) {
+            for (int b = 0; a + b <= steps; b++) {
+                double s = (double) a / steps, t = (double) b / steps;
+                double x = v[0] + ux * s + wx * t - nx * 0.05;
+                double y = v[1] + uy * s + wy * t;
+                double z = v[2] + uz * s + wz * t - nz * 0.05;
+                if (Math.abs(x - cx) > 12 || Math.abs(y - cy) > 12 || Math.abs(z - cz) > 12) {
+                    continue;
+                }
+                int by;
+                BlockState block = Blocks.BARRIER.getDefaultState();
+                if (floor) {
+                    double top = Math.round(y * 2) / 2.0; // to the nearest half block
+                    if (top == Math.floor(top)) {
+                        by = (int) top - 1;
+                    } else {
+                        by = (int) Math.floor(top);
+                        block = Blocks.STONE_SLAB.getDefaultState();
+                    }
+                } else {
+                    by = (int) Math.floor(y - ny * 0.05);
+                }
+                BlockPos pos = new BlockPos((int) Math.floor(x), by, (int) Math.floor(z));
+                if (out.get(pos) != Blocks.BARRIER.getDefaultState()) {
+                    out.put(pos, block);
+                }
+            }
         }
     }
 
