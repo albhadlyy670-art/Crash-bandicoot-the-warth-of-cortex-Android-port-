@@ -12,6 +12,7 @@
 #include "game/creature.h"
 #include "game/gametypes.h"
 #include "gameplay/mods.h"
+#include "gameplay/kratos.h"
 #include "gamelib/terrain.h"
 #include "gfx/rndr.h"
 #include "nu3d/nugobj.h"
@@ -517,15 +518,20 @@ static bool nw_m_held(void)
            (Cursor.menu != -1 && Cursor.menu != 0x1F && Cursor.menu != 0x21 && Cursor.menu != 0x10);
 }
 
-bool nw_mario_active(const struct creature_s *c)
+static bool nw_m_active(const struct creature_s *c)
 {
     return m.id >= 0 && m.level == Level && nw_m_wanted(c) && !c->obj.dead;
+}
+
+bool nw_mario_active(const struct creature_s *c)
+{
+    return nw_m_active(c) || nw_kratos_active(c);
 }
 
 struct nupad_s *nw_mario_pad(struct creature_s *c, struct nupad_s *pad)
 {
     static struct nupad_s quiet; /* the sticks stay, so retail still works out pad_dx and pad_dz */
-    if (!pad || !nw_mario_active(c) || nw_m_scripted(c)) {
+    if (!pad || !nw_m_active(c) || nw_m_scripted(c)) {
         return pad;
     }
     quiet = *pad;
@@ -852,7 +858,11 @@ static void nw_m_pass(struct numtl_s *mtl, bool decal, float t)
 void nw_mario_draw(struct creature_s *c)
 {
     static uint8_t white[8 * 8 * 4];
-    if (!nw_mario_active(c) || !m.tris || c->obj.invisible || c->obj.finished != 0 ||
+    if (nw_kratos_active(c)) {
+        nw_kratos_draw(c);
+        return;
+    }
+    if (!nw_m_active(c) || !m.tris || c->obj.invisible || c->obj.finished != 0 ||
         (Level == NW_M_WARP_ROOM && warp_level != -1)) {
         return;
     }

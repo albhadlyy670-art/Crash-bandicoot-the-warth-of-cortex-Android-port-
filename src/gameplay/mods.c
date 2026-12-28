@@ -1,6 +1,7 @@
 /* The port's own gameplay mods: mods.toml beside settings.toml, and the screen in the title menu. */
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
+#include "gameplay/kratos.h"
 #include "gameplay/zcraft.h"
 
 #include <SDL3/SDL.h>
@@ -99,6 +100,7 @@ static const struct {
     { "mario", "MARIO" },
     { "peach_castle", "PEACH CASTLE" },
     { "zalith_craft", "ZALITH CRAFT" },
+    { "kratos", "KRATOS" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -139,6 +141,7 @@ void nw_mods_load(const char *root)
     SDL_free(nw_mods_root);
     nw_mods_root = root ? SDL_strdup(root) : NULL;
     nw_mario_set_root(root);
+    nw_kratos_set_root(root);
     for (int m = 0; m < NW_MODS_COUNT; m++) {
         nw_mods_on[m] = false;
     }
@@ -177,7 +180,7 @@ bool nw_mods_save(void)
     if (!path) {
         return false;
     }
-    char text[384];
+    char text[512];
     size_t len = (size_t)SDL_snprintf(text, sizeof(text), "# CrashWOC mods: title menu, MODS\n");
     for (int m = 0; m < NW_MODS_COUNT && len < sizeof(text); m++) {
         len += (size_t)SDL_snprintf(text + len, sizeof(text) - len, "%s = %s\n", nw_mods_def[m].key,
@@ -727,6 +730,7 @@ void nw_mods_move(struct creature_s *c, struct nupad_s *pad)
     } else {
         nw_zc_off();
     }
+    nw_kratos_move(c, pad);
     nw_mods.combo_square = square_combo;
     nw_mods.combo_triangle = triangle_combo;
 
