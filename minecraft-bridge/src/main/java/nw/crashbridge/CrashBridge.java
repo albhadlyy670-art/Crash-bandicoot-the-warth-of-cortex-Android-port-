@@ -13,6 +13,7 @@ import net.minecraft.client.options.GameOptions;
 import net.minecraft.client.options.KeyBinding;
 import nw.crashbridge.mixin.KeyBindingAccessor;
 import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 
 /**
  * Listens for the Crash game on this phone only. Crash sends the stick and buttons, the Minecraft
@@ -22,6 +23,8 @@ import org.apache.logging.log4j.LogManager;
  */
 public class CrashBridge implements ClientModInitializer {
     private static final int PORT = 25599;
+    private static final Logger LOG = LogManager.getLogger("crashbridge");
+    private static boolean heardHello, heardMove;
 
     private static volatile String[] input;
     private static volatile long inputAt;
@@ -41,12 +44,21 @@ public class CrashBridge implements ClientModInitializer {
 
     private static void listen() {
         try (DatagramSocket socket = new DatagramSocket(PORT, InetAddress.getByName("127.0.0.1"))) {
+            LOG.info("listening for Crash on port " + PORT);
             byte[] buffer = new byte[512];
             while (true) {
                 DatagramPacket in = new DatagramPacket(buffer, buffer.length);
                 socket.receive(in);
                 String[] part = new String(in.getData(), 0, in.getLength(), StandardCharsets.US_ASCII).split(" ");
+                if (part[0].equals("HI") && !heardHello) {
+                    heardHello = true;
+                    LOG.info("Crash said hello, answering: " + state);
+                }
                 if (part[0].equals("T") && part.length == 10) {
+                    if (!heardMove) {
+                        heardMove = true;
+                        LOG.info("Crash is sending movement");
+                    }
                     input = part;
                     inputAt = System.currentTimeMillis();
                 }
@@ -57,7 +69,7 @@ public class CrashBridge implements ClientModInitializer {
                 }
             }
         } catch (Exception e) {
-            LogManager.getLogger("crashbridge").error("bridge stopped", e);
+            LOG.error("bridge stopped", e);
         }
     }
 
