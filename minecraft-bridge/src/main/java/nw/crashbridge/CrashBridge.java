@@ -60,6 +60,7 @@ public class CrashBridge implements ClientModInitializer {
         Thread net = new Thread(CrashBridge::listen, "crashbridge-net");
         net.setDaemon(true);
         net.start();
+        Overlay.start();
     }
 
     private static void listen() {
@@ -76,7 +77,7 @@ public class CrashBridge implements ClientModInitializer {
                     heardHello = true;
                     LOG.info("Crash said hello, answering: " + state);
                 }
-                if (part[0].equals("T") && part.length == 10) {
+                if (part[0].equals("T") && part.length == 11) {
                     if (!heardMove) {
                         heardMove = true;
                         LOG.info("Crash is sending movement");
@@ -169,8 +170,9 @@ public class CrashBridge implements ClientModInitializer {
             }
             player.yaw = Float.parseFloat(in[6]);
             keys(client.options, Float.parseFloat(in[5]) > 0, in[7].equals("1"), in[8].equals("1"), in[9].equals("1"));
-            position = String.format(Locale.ROOT, "P %d %.4f %.4f %.4f %d", place,
-                    player.x + offX, player.y, player.z + offZ, player.onGround ? 1 : 0);
+            player.inventory.selectedSlot = Math.max(0, Math.min(8, Integer.parseInt(in[10])));
+            position = String.format(Locale.ROOT, "P %d %.4f %.4f %.4f %d %.0f", place,
+                    player.x + offX, player.y, player.z + offZ, player.onGround ? 1 : 0, player.getHealth());
         } catch (NumberFormatException ignored) {
             // a damaged packet
         }
