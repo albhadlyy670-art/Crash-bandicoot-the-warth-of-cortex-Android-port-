@@ -618,6 +618,7 @@ void nw_mods_shots_show(void)
 /* DrawCreatures, after retail: the vehicle body the level did not load. */
 void nw_mods_draw(void)
 {
+    nw_zc_draw();
     if (nw_mods.ride == NW_MODS_RIDE_PLANE) {
         nw_mods_plane_draw();
     }
@@ -627,6 +628,9 @@ void nw_mods_draw(void)
    retail's case 0xE and Finish, which the walking camera would otherwise overwrite. */
 bool nw_mods_camera(struct cammtx_s *cam)
 {
+    if (nw_zc_camera(cam)) {
+        return true;
+    }
     if (nw_mods.ride != NW_MODS_RIDE_PLANE || cam != &GameCam[0]) {
         return false;
     }

@@ -618,7 +618,7 @@ void nw_touch_draw(SDL_Window *window)
     }
     if (nw_hotbar.visible > 0) {
         nw_hotbar.visible--;
-        draw_bar(w, h);
+        if (!nw_hotbar.no_bar) draw_bar(w, h);
     }
     if (!nverts) return;
 

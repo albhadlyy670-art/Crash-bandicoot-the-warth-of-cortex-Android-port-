@@ -2,6 +2,7 @@
    player's ROM. Each tick the level's collision round him becomes SM64 surfaces; his position
    and attacks are handed back to Crash's creature, so retail still does pickups, enemies and death. */
 #include "gameplay/mario.h"
+#include "gameplay/zcraft.h"
 
 #include <SDL3/SDL.h>
 #include <libsm64.h>
@@ -873,4 +874,5 @@ void nw_mario_draw(struct creature_s *c)
 void nw_mario_release(void)
 {
     m.mtl_colour = m.mtl_decal = NULL;
+    nw_zc_release();
 }
