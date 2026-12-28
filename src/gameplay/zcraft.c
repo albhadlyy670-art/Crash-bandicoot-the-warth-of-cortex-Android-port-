@@ -58,6 +58,7 @@ static struct {
     float look, pitch, walk, stride, health; /* look, pitch: where the camera points, radians */
     bool third, hid;
     int slot;
+    float fov, attack_left, use_left; /* fov: the Crash camera's, vertical, degrees */
     u32 last_hold;
     struct nuvec_s feet, prev, last_pos;
 } z;
@@ -280,6 +281,7 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.health = 20.0f;
         z.look = (float)c->obj.hdg / 10430.378f;
         z.pitch = 0.0f;
+        z.fov = 70.0f;
         z.ground_y = base_y = feet.y;
         nw_zc_link_place(feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
         surfaces(feet);
@@ -311,23 +313,24 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
     nw_hotbar.tap = 0;
 
     z.jump_left = (hold & 0x40u) ? 0.12f : z.jump_left - dt; /* cross; a short tap must reach a tick */
+    z.attack_left = (hold & 0x80u) ? 0.12f : z.attack_left - dt; /* square: attack, break */
+    z.use_left = (hold & 0x02u) ? 0.12f : z.use_left - dt;       /* R2: use, place */
     float dx = z.feet.x - z.loaded_at.x, dy = z.feet.y - z.loaded_at.y, dz = z.feet.z - z.loaded_at.z;
     z.reload -= dt;
     if (z.reload <= 0.0f || dx * dx + dy * dy + dz * dz > 1.0f) {
         surfaces(z.feet);
     }
-    /* The stick, relative to where the camera looks. */
-    struct nuvec_s stick = { c->obj.pad_dx, 0.0f, c->obj.pad_dz };
-    NuVecRotateY(&stick, &stick, (u16)(s32)(z.look * 10430.378f));
-    float forward = 0.0f;
-    z.yaw = atan2f(-sinf(z.look), cosf(z.look)) * 57.29578f;
-    if (c->obj.pad_speed > 0.0f && stick.x * stick.x + stick.z * stick.z > 0.000001f) {
-        forward = 1.0f;
-        z.yaw = atan2f(-stick.x, stick.z) * 57.29578f;
+    /* Minecraft looks exactly where Crash's camera looks; the stick is its W, A, S and D. */
+    float forward = 0.0f, side = 0.0f;
+    if (c->obj.pad_speed > 0.0f) {
+        forward = c->obj.pad_dz > 0.35f ? 1.0f : c->obj.pad_dz < -0.35f ? -1.0f : 0.0f;
+        side = c->obj.pad_dx > 0.35f ? 1.0f : c->obj.pad_dx < -0.35f ? -1.0f : 0.0f;
     }
-    bool sneak = (hold & 0x20u) != 0; /* circle; otherwise always sprinting */
+    z.yaw = atan2f(-sinf(z.look), cosf(z.look)) * 57.29578f;
+    bool sneak = (hold & 0x20u) != 0; /* circle; otherwise sprinting when going forward */
     float out[5];
-    if (!nw_zc_link_tick(forward, z.yaw, z.jump_left > 0.0f, !sneak, sneak, z.slot, out)) {
+    if (!nw_zc_link_tick(forward, side, z.yaw, z.pitch * 57.29578f, z.fov, z.jump_left > 0.0f, !sneak && forward > 0.0f,
+                         sneak, z.slot, z.attack_left > 0.0f, z.use_left > 0.0f, out)) {
         nw_zc_off();
         return;
     }
@@ -343,7 +346,7 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         return;
     }
     struct nuvec_s was = z.prev;
-    float k = 18.0f * dt / (1.0f + 18.0f * dt);
+    float k = 30.0f * dt / (1.0f + 30.0f * dt);
     z.prev.x += (z.feet.x - z.prev.x) * k;
     z.prev.y += (z.feet.y - z.prev.y) * k;
     z.prev.z += (z.feet.z - z.prev.z) * k;
@@ -358,8 +361,6 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
     z.last_pos = c->obj.pos;
     c->obj.invisible = 1; /* first person */
     z.hid = true;
-    z.walk += forward * dt * 9.0f;
-    z.stride = forward;
 
     nw_hotbar.visible = 3;
     nw_hotbar.no_look = 0;
@@ -387,7 +388,7 @@ bool nw_zc_camera(struct cammtx_s *cam)
     s32 yaw = (s32)(z.look * 10430.378f);
     NuMtxSetRotationX(&m, (s32)(z.pitch * 10430.378f));
     NuMtxRotateY(&m, yaw);
-    struct nuvec_s eye = { z.prev.x, z.prev.y + EYE, z.prev.z };
+    struct nuvec_s eye = { z.prev.x, z.prev.y + ((z.last_hold & 0x20u) ? 0.635f : EYE), z.prev.z };
     NuMtxTranslate(&m, &eye);
     cam->m = m;
     cam->pos = eye;
@@ -398,6 +399,8 @@ bool nw_zc_camera(struct cammtx_s *cam)
     cam->hdg_to_player = (u16)yaw;
     pNuCam->mtx = m;
     NuCameraSet(pNuCam);
+    const struct numtx_s *projection = NuCameraGetProjectionMtx();
+    z.fov = SDL_clamp(2.0f * atan2f(1.0f, fabsf(projection->_11)) * 57.29578f, 30.0f, 110.0f);
     return true;
 #else
     (void)cam;
