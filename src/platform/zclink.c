@@ -88,11 +88,13 @@ void nw_zc_link_place(float x, float y, float z)
     position_at = 0;
 }
 
-bool nw_zc_link_tick(float forward, float yaw, bool jump, bool sprint, bool sneak, int slot, float out[5])
+bool nw_zc_link_tick(float forward, float side, float yaw, float pitch, float fov, bool jump, bool sprint, bool sneak,
+                     int slot, bool attack, bool use, float out[5])
 {
     char text[200];
-    SDL_snprintf(text, sizeof(text), "T %d %.4f %.4f %.4f %.1f %.2f %d %d %d %d", place_id, start[0], start[1], start[2],
-                 forward, yaw, (int)jump, (int)sprint, (int)sneak, slot);
+    SDL_snprintf(text, sizeof(text), "T %d %.4f %.4f %.4f %.1f %.2f %d %d %d %d %.1f %.2f %.2f %d %d", place_id, start[0], start[1], start[2],
+                 forward, yaw, (int)jump, (int)sprint, (int)sneak, slot, side, pitch, fov,
+                 (int)attack, (int)use);
     send_text(text);
     drain();
     Uint64 heard = position_at ? position_at : placed_at;
