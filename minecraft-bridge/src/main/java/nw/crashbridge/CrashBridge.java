@@ -53,7 +53,8 @@ public class CrashBridge implements ClientModInitializer {
         double cx, cy, cz;
         String[][] parts;
     }
-    private static boolean driving;
+    private static boolean driving, attacked, used;
+    static volatile double fov = 70;
 
     @Override
     public void onInitializeClient() {
@@ -77,7 +78,7 @@ public class CrashBridge implements ClientModInitializer {
                     heardHello = true;
                     LOG.info("Crash said hello, answering: " + state);
                 }
-                if (part[0].equals("T") && part.length == 11) {
+                if (part[0].equals("T") && part.length == 16) {
                     if (!heardMove) {
                         heardMove = true;
                         LOG.info("Crash is sending movement");
@@ -128,6 +129,12 @@ public class CrashBridge implements ClientModInitializer {
         if (!live) {
             if (driving) {
                 keys(client.options, false, false, false, false);
+                press(client.options.keyBack, false);
+                press(client.options.keyLeft, false);
+                press(client.options.keyRight, false);
+                press(client.options.keyAttack, false);
+                press(client.options.keyUse, false);
+                attacked = used = false;
                 driving = false;
             }
             position = null;
@@ -169,7 +176,20 @@ public class CrashBridge implements ClientModInitializer {
                 }
             }
             player.yaw = Float.parseFloat(in[6]);
-            keys(client.options, Float.parseFloat(in[5]) > 0, in[7].equals("1"), in[8].equals("1"), in[9].equals("1"));
+            player.pitch = Float.parseFloat(in[12]);
+            player.stepHeight = 1.0f; // Crash's slopes become whole-block steps
+            fov = Double.parseDouble(in[13]);
+            client.options.bobView = false; // it would slide the blocks against Crash's picture
+            float ahead = Float.parseFloat(in[5]), side = Float.parseFloat(in[11]);
+            keys(client.options, ahead > 0, in[7].equals("1"), in[8].equals("1"), in[9].equals("1"));
+            press(client.options.keyBack, ahead < 0);
+            press(client.options.keyLeft, side < 0);
+            press(client.options.keyRight, side > 0);
+            boolean attack = in[14].equals("1"), use = in[15].equals("1");
+            click(client.options.keyAttack, attack, attacked);
+            click(client.options.keyUse, use, used);
+            attacked = attack;
+            used = use;
             player.inventory.selectedSlot = Math.max(0, Math.min(8, Integer.parseInt(in[10])));
             position = String.format(Locale.ROOT, "P %d %.4f %.4f %.4f %d %.0f", place,
                     player.x + offX, player.y, player.z + offZ, player.onGround ? 1 : 0, player.getHealth());
@@ -192,13 +212,14 @@ public class CrashBridge implements ClientModInitializer {
                 voxels(wanted, v, data.cx - ox, data.cy, data.cz - oz);
             }
         }
+        // Only the barriers are ours: blocks that the player has built stay.
         for (BlockPos pos : placed.keySet()) {
-            if (!wanted.containsKey(pos)) {
+            if (!wanted.containsKey(pos) && world.getBlockState(pos).getBlock() == Blocks.BARRIER) {
                 world.setBlockState(pos, Blocks.AIR.getDefaultState(), 2);
             }
         }
         for (Map.Entry<BlockPos, BlockState> e : wanted.entrySet()) {
-            if (placed.get(e.getKey()) != e.getValue()) {
+            if (world.getBlockState(e.getKey()).isAir()) {
                 world.setBlockState(e.getKey(), e.getValue(), 2);
             }
         }
@@ -238,18 +259,9 @@ public class CrashBridge implements ClientModInitializer {
                     continue;
                 }
                 int by;
-                BlockState block = Blocks.BARRIER.getDefaultState();
-                if (floor) {
-                    double top = Math.round(y * 2) / 2.0; // to the nearest half block
-                    if (top == Math.floor(top)) {
-                        by = (int) top - 1;
-                    } else {
-                        by = (int) Math.floor(top);
-                        block = Blocks.STONE_SLAB.getDefaultState();
-                    }
-                } else {
-                    by = (int) Math.floor(y - ny * 0.05);
-                }
+                BlockState block = Blocks.BARRIER.getDefaultState(); // invisible: Crash draws the level
+                // A floor goes under its surface, to the nearest whole block.
+                by = floor ? (int) Math.round(y) - 1 : (int) Math.floor(y - ny * 0.05);
                 BlockPos pos = new BlockPos((int) Math.floor(x), by, (int) Math.floor(z));
                 if (out.get(pos) != Blocks.BARRIER.getDefaultState()) {
                     out.put(pos, block);
@@ -263,6 +275,15 @@ public class CrashBridge implements ClientModInitializer {
         press(options.keyJump, jump);
         press(options.keySprint, sprint);
         press(options.keySneak, sneak);
+    }
+
+    /** Holding is not enough for a first hit or placement: the game also counts the clicks. */
+    private static void click(KeyBinding key, boolean down, boolean wasDown) {
+        press(key, down);
+        if (down && !wasDown) {
+            KeyBindingAccessor counter = (KeyBindingAccessor) key;
+            counter.crashbridge$setTimesPressed(counter.crashbridge$getTimesPressed() + 1);
+        }
     }
 
     private static void press(KeyBinding key, boolean down) {

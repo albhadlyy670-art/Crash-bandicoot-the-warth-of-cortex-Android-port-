@@ -37,7 +37,7 @@ public final class Overlay {
             while (true) {
                 try (Socket socket = server.accept();
                         DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()))) {
-                    LOG.info("Crash is showing the hand and HUD");
+                    LOG.info("Crash is showing Minecraft's picture");
                     connected = true;
                     long sent = 0;
                     while (true) {
@@ -63,6 +63,14 @@ public final class Overlay {
         } catch (Exception e) {
             LOG.error("overlay stopped", e);
         }
+    }
+
+    public static boolean active() {
+        return connected;
+    }
+
+    public static double fov() {
+        return CrashBridge.fov;
     }
 
     public static void clearWorld() {
