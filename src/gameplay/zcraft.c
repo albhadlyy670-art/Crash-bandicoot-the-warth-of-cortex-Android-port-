@@ -290,7 +290,7 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         return;
     }
     struct nuvec_s was = z.prev;
-    float k = 1.0f - expf(-18.0f * dt);
+    float k = 18.0f * dt / (1.0f + 18.0f * dt);
     z.prev.x += (z.feet.x - z.prev.x) * k;
     z.prev.y += (z.feet.y - z.prev.y) * k;
     z.prev.z += (z.feet.z - z.prev.z) * k;
