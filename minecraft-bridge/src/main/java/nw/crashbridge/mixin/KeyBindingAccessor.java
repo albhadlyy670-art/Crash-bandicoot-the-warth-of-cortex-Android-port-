@@ -8,4 +8,10 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface KeyBindingAccessor {
     @Accessor("pressed")
     void crashbridge$setPressed(boolean pressed);
+
+    @Accessor("timesPressed")
+    int crashbridge$getTimesPressed();
+
+    @Accessor("timesPressed")
+    void crashbridge$setTimesPressed(int times);
 }
