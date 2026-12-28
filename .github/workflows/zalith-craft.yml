@@ -1,7 +1,7 @@
 name: Add ZALITH CRAFT and build APK
 on:
   push:
-    paths: ['tools/add_zcraft.py', '.github/workflows/zalith-craft.yml', 'src/gameplay/zcraft.c', 'src/platform/zclink.c']
+    paths: ['tools/add_zcraft.py', '.github/workflows/zalith-craft.yml', 'src/gameplay/zcraft.c', 'src/platform/zclink.c', 'android/app/src/main/java/nw/**']
 permissions:
   contents: write
 jobs:
@@ -14,7 +14,7 @@ jobs:
           python3 tools/add_zcraft.py
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src/gameplay/mods.c src/gameplay/mods.h CMakeLists.txt cmake/decomp.cmake
+          git add src/platform/touch.c src/platform/touch_hud.h src/gameplay/mario.c src/gameplay/mods.c src/gameplay/mods.h CMakeLists.txt cmake/decomp.cmake
           git diff --cached --quiet || (git commit -m "Add ZALITH CRAFT mod" && git push)
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
