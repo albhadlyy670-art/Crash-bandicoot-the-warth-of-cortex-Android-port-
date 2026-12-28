@@ -32,4 +32,14 @@ edit(MODS, "    nw_mods.combo_square = square_combo;\n",
 edit("CMakeLists.txt", "src/platform/touch.c src/platform/mcjni.c)",
      "src/platform/touch.c src/platform/mcjni.c src/platform/zclink.c)")
 edit("cmake/decomp.cmake", "src/gameplay/mods.c ", "src/gameplay/mods.c src/gameplay/zcraft.c ")
+edit(MODS, "bool nw_mods_camera(struct cammtx_s *cam)\n{\n",
+     "bool nw_mods_camera(struct cammtx_s *cam)\n{\n    if (nw_zc_camera(cam)) {\n        return true;\n    }\n")
+edit(MODS, "void nw_mods_draw(void)\n{\n", "void nw_mods_draw(void)\n{\n    nw_zc_draw();\n")
+MARIO = "src/gameplay/mario.c"
+edit(MARIO, '#include "gameplay/mario.h"\n', '#include "gameplay/mario.h"\n#include "gameplay/zcraft.h"\n')
+edit(MARIO, "    m.mtl_colour = m.mtl_decal = NULL;\n", "    m.mtl_colour = m.mtl_decal = NULL;\n    nw_zc_release();\n")
+edit("src/platform/touch_hud.h", "    const uint32_t *art;",
+     "    int no_bar; /* slots still take touches, but something else draws them */\n    const uint32_t *art;")
+edit("src/platform/touch.c", "        nw_hotbar.visible--;\n        draw_bar(w, h);\n",
+     "        nw_hotbar.visible--;\n        if (!nw_hotbar.no_bar) draw_bar(w, h);\n")
 print("ZALITH CRAFT added")
