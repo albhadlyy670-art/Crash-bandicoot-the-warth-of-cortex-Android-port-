@@ -37,10 +37,9 @@ extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 
 #ifdef __ANDROID__
 static struct {
-    bool made, jump;
+    bool made;
     int level;
-    float origin_y, acc, yaw, ground_y;
-    int reload;
+    float origin_y, yaw, ground_y, reload, jump_left;
     struct nuvec_s loaded_at;
     Uint64 last_ns;
     struct nuvec_s feet, prev, last_pos;
@@ -170,7 +169,7 @@ static void crates(struct nuvec_s at)
             if (type == -1 || type == 0 || fabsf(crate->pos.x - at.x) > 3.0f || fabsf(crate->pos.z - at.z) > 3.0f) {
                 continue;
             }
-            static const float side[4][2] = { { -0.25f, -0.25f }, { 0.25f, -0.25f }, { 0.25f, 0.25f }, { -0.25f, 0.25f } };
+            static const float side[4][2] = { { -0.02f, -0.02f }, { 0.02f, -0.02f }, { 0.02f, 0.02f }, { -0.02f, 0.02f } };
             struct nuvec_s p[4];
             for (int k = 0; k < 4; k++) {
                 struct nuvec_s o = { side[k][0], 0.0f, side[k][1] };
@@ -220,7 +219,7 @@ static void surfaces(struct nuvec_s at)
     struct nuvec_s c = to_blocks(at);
     nw_zc_link_surfaces(tris, ntris, c.x, c.y, c.z);
     z.loaded_at = at;
-    z.reload = 10;
+    z.reload = 0.5f; /* seconds */
 }
 
 #endif
@@ -252,56 +251,56 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.level = Level;
         z.origin_y = feet.y;
         z.feet = z.prev = feet;
-        z.acc = 0.0f;
-        z.jump = false;
+        z.jump_left = 0.0f;
         z.ground_y = base_y = feet.y;
         nw_zc_link_place(feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
         surfaces(feet);
         z.made = true;
     }
     u32 hold = pad && !c->freeze ? pad->paddata : 0;
-    z.jump |= (hold & 0x40u) != 0; /* cross; R2 sprints, circle sneaks */
-    z.acc += dt;
-    for (int n = 0; n < 2 && z.acc >= TICK; n++) {
-        z.acc -= TICK;
-        struct nuvec_s stick = { c->obj.pad_dx, 0.0f, c->obj.pad_dz };
-        NuVecRotateY(&stick, &stick, GameCam[0].yrot);
-        float forward = 0.0f;
-        if (c->obj.pad_speed > 0.0f && stick.x * stick.x + stick.z * stick.z > 0.000001f) {
-            forward = 1.0f;
-            z.yaw = atan2f(-stick.x, stick.z) * 57.29578f;
-        }
-        float dx = z.feet.x - z.loaded_at.x, dy = z.feet.y - z.loaded_at.y, dz = z.feet.z - z.loaded_at.z;
-        if (--z.reload <= 0 || dx * dx + dy * dy + dz * dz > 1.0f) {
-            surfaces(z.feet);
-        }
-        float out[4];
-        if (!nw_zc_link_tick(forward, z.yaw, z.jump || (hold & 0x40u), (hold & 0x02u) != 0, (hold & 0x20u) != 0,
-                             out)) {
-            z.made = false;
-            return;
-        }
-        z.jump = false;
-        z.prev = z.feet;
-        z.feet = (struct nuvec_s){ out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
-        c->obj.ground = out[3] != 0.0f;
-        if (out[3] != 0.0f) {
-            z.ground_y = z.feet.y;
-        }
-        if (z.ground_y - z.feet.y > 12.0f) { /* fell out of the level */
-            KillPlayer(&c->obj, 1);
-            z.made = false;
-            return;
-        }
+    /* z.feet: where Minecraft last said the player is. z.prev: where Crash is shown, which glides there,
+       so that answers arriving unevenly do not show as jerks. */
+    z.jump_left = (hold & 0x40u) ? 0.12f : z.jump_left - dt; /* cross; a short tap must reach a tick */
+    float dx = z.feet.x - z.loaded_at.x, dy = z.feet.y - z.loaded_at.y, dz = z.feet.z - z.loaded_at.z;
+    z.reload -= dt;
+    if (z.reload <= 0.0f || dx * dx + dy * dy + dz * dz > 1.0f) {
+        surfaces(z.feet);
     }
-    z.acc = SDL_min(z.acc, TICK);
-    float t = SDL_clamp(z.acc / TICK, 0.0f, 1.0f);
-    c->obj.pos.x = z.prev.x + (z.feet.x - z.prev.x) * t;
-    c->obj.pos.y = z.prev.y + (z.feet.y - z.prev.y) * t - c->obj.bot * c->obj.SCALE;
-    c->obj.pos.z = z.prev.z + (z.feet.z - z.prev.z) * t;
-    c->obj.mom.x = (z.feet.x - z.prev.x) / 3.0f;
-    c->obj.mom.y = (z.feet.y - z.prev.y) / 3.0f;
-    c->obj.mom.z = (z.feet.z - z.prev.z) / 3.0f;
+    struct nuvec_s stick = { c->obj.pad_dx, 0.0f, c->obj.pad_dz };
+    NuVecRotateY(&stick, &stick, GameCam[0].yrot);
+    float forward = 0.0f;
+    if (c->obj.pad_speed > 0.0f && stick.x * stick.x + stick.z * stick.z > 0.000001f) {
+        forward = 1.0f;
+        z.yaw = atan2f(-stick.x, stick.z) * 57.29578f;
+    }
+    bool sneak = (hold & 0x20u) != 0; /* circle; otherwise always sprinting, walking is slow beside Crash */
+    float out[4];
+    if (!nw_zc_link_tick(forward, z.yaw, z.jump_left > 0.0f, !sneak, sneak, out)) {
+        z.made = false;
+        return;
+    }
+    z.feet = (struct nuvec_s){ out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
+    c->obj.ground = out[3] != 0.0f;
+    if (out[3] != 0.0f) {
+        z.ground_y = z.feet.y;
+    }
+    if (z.ground_y - z.feet.y > 12.0f) { /* fell out of the level */
+        KillPlayer(&c->obj, 1);
+        z.made = false;
+        return;
+    }
+    struct nuvec_s was = z.prev;
+    float k = 1.0f - expf(-18.0f * dt);
+    z.prev.x += (z.feet.x - z.prev.x) * k;
+    z.prev.y += (z.feet.y - z.prev.y) * k;
+    z.prev.z += (z.feet.z - z.prev.z) * k;
+    float per_frame = dt > 0.0f ? 1.0f / (dt * 60.0f) : 0.0f;
+    c->obj.pos.x = z.prev.x;
+    c->obj.pos.y = z.prev.y - c->obj.bot * c->obj.SCALE;
+    c->obj.pos.z = z.prev.z;
+    c->obj.mom.x = (z.prev.x - was.x) * per_frame;
+    c->obj.mom.y = (z.prev.y - was.y) * per_frame;
+    c->obj.mom.z = (z.prev.z - was.z) * per_frame;
     c->obj.hdg = (u16)(s32)(atan2f(-sinf(z.yaw / 57.29578f), cosf(z.yaw / 57.29578f)) * 10430.378f);
     z.last_pos = c->obj.pos;
 #else
