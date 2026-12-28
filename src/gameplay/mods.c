@@ -1,6 +1,7 @@
 /* The port's own gameplay mods: mods.toml beside settings.toml, and the screen in the title menu. */
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
+#include "gameplay/zcraft.h"
 #include "gameplay/kratos.h"
 #include "gameplay/zcraft.h"
 
@@ -731,6 +732,11 @@ void nw_mods_move(struct creature_s *c, struct nupad_s *pad)
         nw_zc_off();
     }
     nw_kratos_move(c, pad);
+    if (nw_mods_on[NW_MOD_ZALITH_CRAFT] && nw_mods.ride == NW_MODS_RIDE_NONE) {
+        nw_zc_move(c, pad);
+    } else {
+        nw_zc_off();
+    }
     nw_mods.combo_square = square_combo;
     nw_mods.combo_triangle = triangle_combo;
 

@@ -21,6 +21,7 @@ typedef enum NwMod {
     NW_MOD_CASTLE,        /* the Warp Room leads into SM64's castle hall (gameplay/castle.c) */
     NW_MOD_ZALITH_CRAFT,  /* Minecraft in ZalithLauncher moves Crash (gameplay/zcraft.c) */
     NW_MOD_KRATOS,        /* gameplay/kratos.c */
+    NW_MOD_ZALITH_CRAFT,  /* Minecraft in ZalithLauncher moves Crash (gameplay/zcraft.c) */
     NW_MODS_COUNT,
 } NwMod;
 
