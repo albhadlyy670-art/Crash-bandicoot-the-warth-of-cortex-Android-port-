@@ -8,10 +8,19 @@
 #include "game/creature.h"
 #include "game/gametypes.h"
 #include "gamelib/terrain.h"
+#include "gfx/rndr.h"
+#include "nu3d/nucamera.h"
+#include "nu3d/nugobj.h"
+#include "nu3d/numtl.h"
+#include "nu3d/nustream.h"
+#include "nu3d/nutex.h"
+#include "numath/numtx.h"
+#include <string.h>
 #include "numath/nuvec.h"
 #include "nups2/ps2ctl.h"
 
 #ifdef __ANDROID__
+#include "platform/touch_hud.h"
 #include "platform/zclink.h"
 #endif
 
@@ -29,6 +38,10 @@ extern struct crategroup_s CrateGroup[];
 extern s32 CRATEGROUPCOUNT;
 extern s32 GetCrateType(struct cratecube_s *crt, s32 flags);
 extern s32 KillPlayer(struct obj_s *obj, s32 anim);
+extern struct creature_s *player;
+extern struct nucamera_s *pNuCam;
+extern struct numtx_s numtx_identity;
+void NuCameraSet(struct nucamera_s *cam);
 
 #define WARP_ROOM 0x25
 #define PER_UNIT 2.0f
@@ -42,6 +55,10 @@ static struct {
     float origin_y, yaw, ground_y, reload, jump_left;
     struct nuvec_s loaded_at;
     Uint64 last_ns;
+    float look, pitch, walk, stride, health; /* look, pitch: where the camera points, radians */
+    bool third, hid;
+    int slot;
+    u32 last_hold;
     struct nuvec_s feet, prev, last_pos;
 } z;
 
@@ -224,10 +241,18 @@ static void surfaces(struct nuvec_s at)
 
 #endif
 
+#define EYE 0.81f           /* 1.62 blocks, in Crash units */
+#define PIXEL (0.9f / 32.0f) /* a skin pixel: the player is 32 high */
+
 void nw_zc_off(void)
 {
 #ifdef __ANDROID__
     z.made = false;
+    nw_hotbar.no_bar = 0;
+    if (z.hid && player) {
+        player->obj.invisible = 0;
+    }
+    z.hid = false;
 #endif
 }
 
@@ -236,7 +261,7 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
 #ifdef __ANDROID__
     nw_zc_link_start();
     if (nw_zc_link_state() != 2 || scripted(c) || held()) {
-        z.made = false; /* Crash plays as usual until Minecraft answers */
+        nw_zc_off(); /* Crash plays as usual until Minecraft answers */
         return;
     }
     Uint64 now = SDL_GetTicksNS();
@@ -252,41 +277,69 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.origin_y = feet.y;
         z.feet = z.prev = feet;
         z.jump_left = 0.0f;
+        z.health = 20.0f;
+        z.look = (float)c->obj.hdg / 10430.378f;
+        z.pitch = 0.0f;
         z.ground_y = base_y = feet.y;
         nw_zc_link_place(feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
         surfaces(feet);
         z.made = true;
     }
     u32 hold = pad && !c->freeze ? pad->paddata : 0;
-    /* z.feet: where Minecraft last said the player is. z.prev: where Crash is shown, which glides there,
-       so that answers arriving unevenly do not show as jerks. */
+    u32 pressed = hold & ~z.last_hold;
+    z.last_hold = hold;
+
+    /* The camera stick (or a gamepad's right stick). */
+    if (pad && !c->freeze && (pad->rdata.r_alg_x || pad->rdata.r_alg_y)) {
+        float rx = ((float)pad->rdata.r_alg_x - 128.0f) / 127.0f, ry = ((float)pad->rdata.r_alg_y - 128.0f) / 127.0f;
+        if (fabsf(rx) > 0.15f) {
+            z.look += rx * 2.8f * dt;
+        }
+        if (fabsf(ry) > 0.15f) {
+            z.pitch = SDL_clamp(z.pitch + ry * 1.8f * dt, -1.4f, 1.4f);
+        }
+    }
+    if (pressed & 0x04u) { /* L1 */
+        z.slot = (z.slot + NW_HOTBAR_SLOTS - 1) % NW_HOTBAR_SLOTS;
+    }
+    if (pressed & 0x08u) { /* R1 */
+        z.slot = (z.slot + 1) % NW_HOTBAR_SLOTS;
+    }
+    if (nw_hotbar.tap > 0 && nw_hotbar.tap <= NW_HOTBAR_SLOTS) {
+        z.slot = nw_hotbar.tap - 1;
+    }
+    nw_hotbar.tap = 0;
+
     z.jump_left = (hold & 0x40u) ? 0.12f : z.jump_left - dt; /* cross; a short tap must reach a tick */
     float dx = z.feet.x - z.loaded_at.x, dy = z.feet.y - z.loaded_at.y, dz = z.feet.z - z.loaded_at.z;
     z.reload -= dt;
     if (z.reload <= 0.0f || dx * dx + dy * dy + dz * dz > 1.0f) {
         surfaces(z.feet);
     }
+    /* The stick, relative to where the camera looks. */
     struct nuvec_s stick = { c->obj.pad_dx, 0.0f, c->obj.pad_dz };
-    NuVecRotateY(&stick, &stick, GameCam[0].yrot);
+    NuVecRotateY(&stick, &stick, (u16)(s32)(z.look * 10430.378f));
     float forward = 0.0f;
+    z.yaw = atan2f(-sinf(z.look), cosf(z.look)) * 57.29578f;
     if (c->obj.pad_speed > 0.0f && stick.x * stick.x + stick.z * stick.z > 0.000001f) {
         forward = 1.0f;
         z.yaw = atan2f(-stick.x, stick.z) * 57.29578f;
     }
-    bool sneak = (hold & 0x20u) != 0; /* circle; otherwise always sprinting, walking is slow beside Crash */
-    float out[4];
-    if (!nw_zc_link_tick(forward, z.yaw, z.jump_left > 0.0f, !sneak, sneak, out)) {
-        z.made = false;
+    bool sneak = (hold & 0x20u) != 0; /* circle; otherwise always sprinting */
+    float out[5];
+    if (!nw_zc_link_tick(forward, z.yaw, z.jump_left > 0.0f, !sneak, sneak, z.slot, out)) {
+        nw_zc_off();
         return;
     }
     z.feet = (struct nuvec_s){ out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
+    z.health = out[4];
     c->obj.ground = out[3] != 0.0f;
     if (out[3] != 0.0f) {
         z.ground_y = z.feet.y;
     }
     if (z.ground_y - z.feet.y > 12.0f) { /* fell out of the level */
         KillPlayer(&c->obj, 1);
-        z.made = false;
+        nw_zc_off();
         return;
     }
     struct nuvec_s was = z.prev;
@@ -301,9 +354,62 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
     c->obj.mom.x = (z.prev.x - was.x) * per_frame;
     c->obj.mom.y = (z.prev.y - was.y) * per_frame;
     c->obj.mom.z = (z.prev.z - was.z) * per_frame;
-    c->obj.hdg = (u16)(s32)(atan2f(-sinf(z.yaw / 57.29578f), cosf(z.yaw / 57.29578f)) * 10430.378f);
+    c->obj.hdg = (u16)(s32)(z.look * 10430.378f);
     z.last_pos = c->obj.pos;
+    c->obj.invisible = 1; /* first person */
+    z.hid = true;
+    z.walk += forward * dt * 9.0f;
+    z.stride = forward;
+
+    nw_hotbar.visible = 3;
+    nw_hotbar.no_look = 0;
+    nw_hotbar.selected = z.slot;
+    nw_hotbar.health = (int)(z.health + 0.5f);
+    nw_hotbar.art = NULL;
+    nw_hotbar.no_bar = 1; /* Minecraft's own bar is in the picture */
+    nw_zc_link_overlay();
+    for (int i = 0; i < NW_HOTBAR_SLOTS; i++) {
+        nw_hotbar.count[i] = 0;
+        nw_hotbar.rgb[i][0] = nw_hotbar.rgb[i][1] = nw_hotbar.rgb[i][2] = 70;
+    }
 #else
     (void)c, (void)pad;
 #endif
+}
+
+bool nw_zc_camera(struct cammtx_s *cam)
+{
+#ifdef __ANDROID__
+    if (!z.made || cam != &GameCam[0]) {
+        return false;
+    }
+    struct numtx_s m;
+    s32 yaw = (s32)(z.look * 10430.378f);
+    NuMtxSetRotationX(&m, (s32)(z.pitch * 10430.378f));
+    NuMtxRotateY(&m, yaw);
+    struct nuvec_s eye = { z.prev.x, z.prev.y + EYE, z.prev.z };
+    NuMtxTranslate(&m, &eye);
+    cam->m = m;
+    cam->pos = eye;
+    cam->vX = (struct nuvec_s){ m._00, m._01, m._02 };
+    cam->vY = (struct nuvec_s){ m._10, m._11, m._12 };
+    cam->vZ = (struct nuvec_s){ m._20, m._21, m._22 };
+    cam->yrot = (u16)yaw;
+    cam->hdg_to_player = (u16)yaw;
+    pNuCam->mtx = m;
+    NuCameraSet(pNuCam);
+    return true;
+#else
+    (void)cam;
+    return false;
+#endif
+}
+
+/* The hand, items and HUD are Minecraft's own picture (CraftOverlay.java): nothing is drawn here. */
+void nw_zc_release(void)
+{
+}
+
+void nw_zc_draw(void)
+{
 }
