@@ -50,7 +50,8 @@ void NuCameraSet(struct nucamera_s *cam);
 
 #ifdef __ANDROID__
 static struct {
-    bool made;
+    bool made;   /* driving Crash this frame */
+    bool placed; /* Minecraft has been given its starting point, which outlasts pauses */
     int level;
     float origin_y, yaw, ground_y, reload, jump_left;
     struct nuvec_s loaded_at;
@@ -245,15 +246,25 @@ static void surfaces(struct nuvec_s at)
 #define EYE 0.81f           /* 1.62 blocks, in Crash units */
 #define PIXEL (0.9f / 32.0f) /* a skin pixel: the player is 32 high */
 
-void nw_zc_off(void)
-{
 #ifdef __ANDROID__
+/* Hands Crash back for now. Minecraft stays where it is, so nothing has to be teleported after. */
+static void let_go(void)
+{
     z.made = false;
     nw_hotbar.no_bar = 0;
     if (z.hid && player) {
         player->obj.invisible = 0;
     }
     z.hid = false;
+}
+#endif
+
+/* The mod was switched off: the next time starts afresh. */
+void nw_zc_off(void)
+{
+#ifdef __ANDROID__
+    let_go();
+    z.placed = false;
 #endif
 }
 
@@ -262,17 +273,20 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
 #ifdef __ANDROID__
     nw_zc_link_start();
     if (nw_zc_link_state() != 2 || scripted(c) || held()) {
-        nw_zc_off(); /* Crash plays as usual until Minecraft answers */
+        if (c->obj.dead) {
+            z.placed = false; /* he comes back somewhere else */
+        }
+        let_go(); /* Crash plays as usual until Minecraft answers */
         return;
     }
     Uint64 now = SDL_GetTicksNS();
     float dt = SDL_min((float)(now - z.last_ns) * 1e-9f, 0.1f);
     z.last_ns = now;
-    if (z.made) { /* restarted or warped */
+    if (z.placed) { /* restarted or warped; the game's own nudges are smaller and are simply overwritten */
         float x = c->obj.pos.x - z.last_pos.x, y = c->obj.pos.y - z.last_pos.y, w = c->obj.pos.z - z.last_pos.z;
-        z.made = z.level == Level && x * x + y * y + w * w <= 4.0f;
+        z.placed = z.level == Level && x * x + y * y + w * w <= 100.0f;
     }
-    if (!z.made) {
+    if (!z.placed) {
         struct nuvec_s feet = { c->obj.pos.x, c->obj.pos.y + c->obj.bot * c->obj.SCALE, c->obj.pos.z };
         z.level = Level;
         z.origin_y = feet.y;
@@ -285,8 +299,10 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.ground_y = base_y = feet.y;
         nw_zc_link_place(feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
         surfaces(feet);
-        z.made = true;
+        z.last_pos = c->obj.pos;
+        z.placed = true;
     }
+    z.made = true;
     u32 hold = pad && !c->freeze ? pad->paddata : 0;
     u32 pressed = hold & ~z.last_hold;
     z.last_hold = hold;
@@ -331,8 +347,7 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
     float out[5];
     if (!nw_zc_link_tick(forward, side, z.yaw, z.pitch * 57.29578f, z.fov, z.jump_left > 0.0f, !sneak && forward > 0.0f,
                          sneak, z.slot, z.attack_left > 0.0f, z.use_left > 0.0f, out)) {
-        nw_zc_off();
-        return;
+        return; /* a slow moment in Minecraft: wait for it, never start over */
     }
     z.feet = (struct nuvec_s){ out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
     z.health = out[4];
@@ -342,7 +357,8 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
     }
     if (z.ground_y - z.feet.y > 12.0f) { /* fell out of the level */
         KillPlayer(&c->obj, 1);
-        nw_zc_off();
+        let_go();
+        z.placed = false;
         return;
     }
     struct nuvec_s was = z.prev;
