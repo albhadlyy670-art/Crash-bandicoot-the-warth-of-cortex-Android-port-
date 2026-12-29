@@ -38,6 +38,8 @@ extern struct crategroup_s CrateGroup[];
 extern s32 CRATEGROUPCOUNT;
 extern s32 GetCrateType(struct cratecube_s *crt, s32 flags);
 extern s32 KillPlayer(struct obj_s *obj, s32 anim);
+extern s32 HitCrates(struct obj_s *obj, s32 destroy);
+extern s32 HitCreatures(struct obj_s *obj, s32 destroy, s32 type);
 extern struct creature_s *player;
 extern struct nucamera_s *pNuCam;
 extern struct numtx_s numtx_identity;
@@ -109,7 +111,8 @@ static void triangle(struct nuvec_s a, struct nuvec_s b, struct nuvec_s c, struc
     }
     float *to = &tris[ntris++ * 9];
     for (int i = 0; i < 3; i++) {
-        to[i * 3] = v[i].x, to[i * 3 + 1] = v[i].y, to[i * 3 + 2] = v[i].z;
+        const struct nuvec_s *m = &v[i == 0 ? 0 : 3 - i]; /* mirrored x, so the winding turns too */
+        to[i * 3] = -m->x, to[i * 3 + 1] = m->y, to[i * 3 + 2] = m->z;
     }
 }
 
@@ -230,13 +233,8 @@ static void surfaces(struct nuvec_s at)
         }
     }
     crates(at);
-    for (int i = 0; i + 1 < WallSplCount; i += 2) { /* the level's invisible walls */
-        struct nuvec_s a = WallSplList[i], b = WallSplList[i + 1];
-        struct nuvec_s out = { b.z - a.z, 0.0f, a.x - b.x };
-        wall(a, b, at.y - 8.0f, at.y + 20.0f, out);
-    }
     struct nuvec_s c = to_blocks(at);
-    nw_zc_link_surfaces(tris, ntris, c.x, c.y, c.z);
+    nw_zc_link_surfaces(tris, ntris, -c.x, c.y, c.z);
     z.loaded_at = at;
     z.reload = 0.5f; /* seconds */
 }
@@ -268,6 +266,25 @@ void nw_zc_off(void)
 #endif
 }
 
+#ifdef __ANDROID__
+/* The game's own blow on crates and creatures, an arm's length ahead of the player. */
+static void strike(void)
+{
+    struct obj_s hit;
+    SDL_memset(&hit, 0, sizeof(hit));
+    hit.pos.x = z.prev.x + sinf(z.look) * 0.8f;
+    hit.pos.y = z.prev.y + 0.45f;
+    hit.pos.z = z.prev.z + cosf(z.look) * 0.8f;
+    hit.bot = -0.5f;
+    hit.top = 0.5f;
+    hit.SCALE = 1.0f;
+    hit.RADIUS = 0.6f;
+    hit.invincible = 1; /* only the blow: this object cannot be hurt */
+    HitCrates(&hit, 1);
+    HitCreatures(&hit, 1, 2);
+}
+#endif
+
 void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
 {
 #ifdef __ANDROID__
@@ -297,7 +314,7 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.pitch = 0.0f;
         z.fov = 70.0f;
         z.ground_y = base_y = feet.y;
-        nw_zc_link_place(feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
+        nw_zc_link_place(-feet.x * PER_UNIT, BASE_Y + 0.2f, feet.z * PER_UNIT);
         surfaces(feet);
         z.last_pos = c->obj.pos;
         z.placed = true;
@@ -327,6 +344,9 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         z.slot = nw_hotbar.tap - 1;
     }
     nw_hotbar.tap = 0;
+    if (pressed & 0x80u) { /* square also strikes what is in front, in Crash's own world */
+        strike();
+    }
 
     z.jump_left = (hold & 0x40u) ? 0.12f : z.jump_left - dt; /* cross; a short tap must reach a tick */
     z.attack_left = (hold & 0x80u) ? 0.12f : z.attack_left - dt; /* square: attack, break */
@@ -342,14 +362,20 @@ void nw_zc_move(struct creature_s *c, struct nupad_s *pad)
         forward = c->obj.pad_dz > 0.35f ? 1.0f : c->obj.pad_dz < -0.35f ? -1.0f : 0.0f;
         side = c->obj.pad_dx > 0.35f ? 1.0f : c->obj.pad_dx < -0.35f ? -1.0f : 0.0f;
     }
-    z.yaw = atan2f(-sinf(z.look), cosf(z.look)) * 57.29578f;
+    /* Minecraft looks along the Crash camera's own forward, so neither angle's sign is guessed. */
+    struct nuvec_s fwd = GameCam[0].vZ;
+    if (fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z < 0.5f) {
+        fwd = (struct nuvec_s){ sinf(z.look), 0.0f, cosf(z.look) };
+    }
+    z.yaw = atan2f(fwd.x, fwd.z) * 57.29578f;
+    float look_down = atan2f(-fwd.y, SDL_sqrtf(fwd.x * fwd.x + fwd.z * fwd.z)) * 57.29578f;
     bool sneak = (hold & 0x20u) != 0; /* circle; otherwise sprinting when going forward */
     float out[5];
-    if (!nw_zc_link_tick(forward, side, z.yaw, z.pitch * 57.29578f, z.fov, z.jump_left > 0.0f, !sneak && forward > 0.0f,
+    if (!nw_zc_link_tick(forward, side, z.yaw, look_down, z.fov, z.jump_left > 0.0f, !sneak && forward > 0.0f,
                          sneak, z.slot, z.attack_left > 0.0f, z.use_left > 0.0f, out)) {
         return; /* a slow moment in Minecraft: wait for it, never start over */
     }
-    z.feet = (struct nuvec_s){ out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
+    z.feet = (struct nuvec_s){ -out[0] / PER_UNIT, (out[1] - BASE_Y) / PER_UNIT + z.origin_y, out[2] / PER_UNIT };
     z.health = out[4];
     c->obj.ground = out[3] != 0.0f;
     if (out[3] != 0.0f) {
