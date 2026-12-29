@@ -1,5 +1,6 @@
-/* PEACH CASTLE mod. The hall's collision replaces the Warp Room's in CurTerr, so Crash walks, jumps
-   and spins with retail's own physics; it sits far from the Warp Room, out of reach of its portals. */
+/* PEACH CASTLE mod. The castle's collision (grounds or main hall) replaces the Warp Room's in CurTerr,
+   so Crash walks, jumps and spins with retail's own physics; it all sits far from the Warp Room, out of
+   reach of its portals. Walking into a front door swaps between the two. */
 #include "gameplay/castle.h"
 
 #include <SDL3/SDL.h>
@@ -32,76 +33,47 @@ extern struct cammtx_s GameCam[];
 void NuCameraSet(struct nucamera_s *cam);
 
 #define NW_C_WARP_ROOM 0x25
-#define NW_C_SCALE 150.0f /* SM64 units per Crash unit */
-#define NW_C_X 600.0f     /* where the hall stands in the Warp Room's world */
+#define NW_C_SCALE 150.0f   /* SM64 units per Crash unit, across */
+/* Up and down the castle is 0.7 as tall: SM64's big staircase is 45 to 47 degrees, and retail's
+   physics takes anything from 45 as a wall. */
+#define NW_C_SCALE_Y (150.0f / 0.7f)
+#define NW_C_X 600.0f /* where the castle stands in the Warp Room's world */
 #define NW_C_Y 150.0f
 #define NW_C_Z 600.0f
 #define NW_C_SITUS 0x800
-#define NW_C_DRAW_TRIS 12000
-#define NW_C_SPLIT 3.5f /* longest drawn edge: huge triangles clip badly */
 #define NW_C_CAM_FAR 5.0f
 #define NW_C_CAM_NEAR 2.5f
+#define NW_C_DOOR 1.5f
+#define NW_C_DECAL_LIFT 0.02f /* off the surface they lie on, or the two flicker */
+#define NW_C_SKY 160.0f
 
 typedef struct {
-    float pos[3], uv[2], col[3];
-} NwCVert;
-
-typedef struct {
-    int texture;
-    NwCVert v[3];
-} NwCTri;
-
-static struct {
-    bool failed, loaded, here, cam_set;
-    int wait, turn;
-    NwCdHall *hall;
-    NwCTri *tris;
-    int ntris;
-    struct numtl_s *mtl[NW_CD_TEXTURES];
-    bool mtl_made;
+    NwCdHall *data; /* drawn triangles are moved into the world once loaded */
     TerrainSituType *situs;
     void *model;
     float floor_y;
-    struct nuvec_s cam;
+    int nsolid;
     float solid[NW_CD_FLOORS][3][3]; /* in the world */
+    struct numtl_s *mtl[NW_CD_TEXTURES];
+} NwCArea;
+
+static struct {
+    bool failed, loaded, here, mtl_made;
+    char *root;
+    int wait, turn, area;
+    uint32_t frames;
+    NwCArea areas[NW_CD_AREAS];
+    struct numtl_s *sky;
+    struct nuvec_s cam, eye, safe;
 } nw_c;
 
 static struct nuvec_s nw_c_world(const float sm[3])
 {
-    return (struct nuvec_s){ sm[0] / NW_C_SCALE + NW_C_X, sm[1] / NW_C_SCALE + NW_C_Y, -sm[2] / NW_C_SCALE + NW_C_Z };
+    return (struct nuvec_s){ sm[0] / NW_C_SCALE + NW_C_X, sm[1] / NW_C_SCALE_Y + NW_C_Y,
+                             -sm[2] / NW_C_SCALE + NW_C_Z };
 }
 
 /* --- loading ---------------------------------------------------------------------------------- */
-
-static void nw_c_split(int texture, NwCVert a, NwCVert b, NwCVert c, int depth)
-{
-    NwCVert v[3] = { a, b, c };
-    float longest = 0.0f;
-    for (int i = 0; i < 3; i++) {
-        float d = 0.0f;
-        for (int k = 0; k < 3; k++) {
-            float e = v[i].pos[k] - v[(i + 1) % 3].pos[k];
-            d += e * e;
-        }
-        longest = d > longest ? d : longest;
-    }
-    if (depth < 4 && longest > NW_C_SPLIT * NW_C_SPLIT) {
-        NwCVert mid[3];
-        for (int i = 0; i < 3; i++) {
-            const float *p = (const float *)&v[i], *q = (const float *)&v[(i + 1) % 3];
-            float *m = (float *)&mid[i];
-            for (size_t k = 0; k < sizeof(NwCVert) / sizeof(float); k++) m[k] = (p[k] + q[k]) * 0.5f;
-        }
-        nw_c_split(texture, v[0], mid[0], mid[2], depth + 1);
-        nw_c_split(texture, mid[0], v[1], mid[1], depth + 1);
-        nw_c_split(texture, mid[2], mid[1], v[2], depth + 1);
-        nw_c_split(texture, mid[0], mid[1], mid[2], depth + 1);
-    } else if (nw_c.ntris < NW_C_DRAW_TRIS) {
-        NwCTri *t = &nw_c.tris[nw_c.ntris++];
-        t->texture = texture;
-        t->v[0] = a, t->v[1] = b, t->v[2] = c;
-    }
-}
 
 static void nw_c_tri_bounds(tertype *t)
 {
@@ -116,33 +88,35 @@ static void nw_c_tri_bounds(tertype *t)
 }
 
 /* One model group of triangles, as NewScan walks it, and the single "situ" that places it. */
-static bool nw_c_terrain(const NwCdHall *h)
+static bool nw_c_terrain(NwCArea *a)
 {
+    const NwCdHall *h = a->data;
     size_t size = sizeof(TerrainGroupType) * 2 + sizeof(tertype) * (size_t)h->nsolid;
-    nw_c.model = SDL_calloc(1, size);
-    nw_c.situs = SDL_calloc(NW_C_SITUS, sizeof(TerrainSituType));
-    if (!nw_c.model || !nw_c.situs) {
+    a->model = SDL_calloc(1, size);
+    a->situs = SDL_calloc(NW_C_SITUS, sizeof(TerrainSituType));
+    if (!a->model || !a->situs) {
         return false;
     }
-    TerrainGroupType *group = nw_c.model;
+    TerrainGroupType *group = a->model;
     tertype *ter = (tertype *)(group + 1);
     float lo[3] = { 1e9f, 1e9f, 1e9f }, hi[3] = { -1e9f, -1e9f, -1e9f };
     int count = 0;
     for (int i = 0; i < h->nsolid; i++) {
-        /* SM64's normal, from its winding, then mirrored with the points. */
         const float(*s)[3] = h->solid[i];
-        float ux = s[1][0] - s[0][0], uy = s[1][1] - s[0][1], uz = s[1][2] - s[0][2];
-        float wx = s[2][0] - s[1][0], wy = s[2][1] - s[1][1], wz = s[2][2] - s[1][2];
-        struct nuvec_s n = { uy * wz - uz * wy, uz * wx - ux * wz, -(ux * wy - uy * wx) };
-        float len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
-        if (len < 1.0f) {
-            continue;
-        }
-        n.x /= len, n.y /= len, n.z /= len;
         struct nuvec_s p[3];
         for (int k = 0; k < 3; k++) {
             p[k] = nw_c_world(s[k]);
         }
+        /* SM64 takes the normal from the winding. Mirrored, and squashed, that is the reverse of the
+           world points' own cross product. */
+        float ux = p[1].x - p[0].x, uy = p[1].y - p[0].y, uz = p[1].z - p[0].z;
+        float wx = p[2].x - p[0].x, wy = p[2].y - p[0].y, wz = p[2].z - p[0].z;
+        struct nuvec_s n = { uz * wy - uy * wz, ux * wz - uz * wx, uy * wx - ux * wy };
+        float len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+        if (len < 0.0001f) {
+            continue;
+        }
+        n.x /= len, n.y /= len, n.z /= len;
         /* Retail winds a triangle so that (p1 - p0) x (p2 - p0) points away from its normal. */
         float ax = p[1].x - p[0].x, ay = p[1].y - p[0].y, az = p[1].z - p[0].z;
         float bx = p[2].x - p[0].x, by = p[2].y - p[0].y, bz = p[2].z - p[0].z;
@@ -152,7 +126,7 @@ static bool nw_c_terrain(const NwCdHall *h)
             p[2] = t;
         }
         for (int k = 0; k < 3; k++) {
-            nw_c.solid[count][k][0] = p[k].x, nw_c.solid[count][k][1] = p[k].y, nw_c.solid[count][k][2] = p[k].z;
+            a->solid[count][k][0] = p[k].x, a->solid[count][k][1] = p[k].y, a->solid[count][k][2] = p[k].z;
             lo[0] = fminf(lo[0], p[k].x), lo[1] = fminf(lo[1], p[k].y), lo[2] = fminf(lo[2], p[k].z);
             hi[0] = fmaxf(hi[0], p[k].x), hi[1] = fmaxf(hi[1], p[k].y), hi[2] = fmaxf(hi[2], p[k].z);
         }
@@ -170,18 +144,42 @@ static bool nw_c_terrain(const NwCdHall *h)
     group->bounds[0] = lo[0] - NW_C_X, group->bounds[1] = hi[0] - NW_C_X;
     group->bounds[2] = lo[2] - NW_C_Z, group->bounds[3] = hi[2] - NW_C_Z;
     ((TerrainGroupType *)(ter + count))->start = -1;
-    nw_c.floor_y = lo[1];
-    nw_c.hall->nsolid = count;
+    a->floor_y = lo[1];
+    a->nsolid = count;
     for (int i = 0; i < NW_C_SITUS; i++) {
-        nw_c.situs[i].type = -1;
+        a->situs[i].type = -1;
     }
-    TerrainSituType *situ = &nw_c.situs[0];
+    TerrainSituType *situ = &a->situs[0];
     situ->type = 0;
     situ->Location = (struct nuvec_s){ NW_C_X, NW_C_Y, NW_C_Z };
-    situ->model = (s16 *)nw_c.model;
+    situ->model = (s16 *)a->model;
     situ->min = (struct nuvec_s){ lo[0], lo[1], lo[2] };
     situ->max = (struct nuvec_s){ hi[0], hi[1], hi[2] };
     return count > 0;
+}
+
+/* Move an area's drawn triangles into the world. */
+static void nw_c_place(NwCdHall *h)
+{
+    for (int i = 0; i < h->ntris; i++) {
+        NwCdTri *t = &h->tris[i];
+        for (int k = 0; k < 3; k++) {
+            struct nuvec_s p = nw_c_world(t->v[k].pos);
+            t->v[k].pos[0] = p.x, t->v[k].pos[1] = p.y, t->v[k].pos[2] = p.z;
+        }
+        if (!h->textures[t->texture].decal) {
+            continue;
+        }
+        float ux = t->v[1].pos[0] - t->v[0].pos[0], uy = t->v[1].pos[1] - t->v[0].pos[1],
+              uz = t->v[1].pos[2] - t->v[0].pos[2];
+        float wx = t->v[2].pos[0] - t->v[0].pos[0], wy = t->v[2].pos[1] - t->v[0].pos[1],
+              wz = t->v[2].pos[2] - t->v[0].pos[2];
+        float n[3] = { uz * wy - uy * wz, ux * wz - uz * wx, uy * wx - ux * wy };
+        float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        for (int k = 0; len > 0.0001f && k < 3; k++) {
+            for (int c = 0; c < 3; c++) t->v[k].pos[c] += n[c] / len * NW_C_DECAL_LIFT;
+        }
+    }
 }
 
 static bool nw_c_load(void)
@@ -196,24 +194,18 @@ static bool nw_c_load(void)
         nw_c.failed = false;
         return false;
     }
-    nw_c.hall = SDL_calloc(1, sizeof(*nw_c.hall));
-    nw_c.tris = SDL_calloc(NW_C_DRAW_TRIS, sizeof(*nw_c.tris));
-    if (!nw_c.hall || !nw_c.tris || !nw_castle_decode(rom, 8u * 1024u * 1024u, nw_c.hall)) {
-        nw_log_warn(NW_LOG_APP, "castle: the hall could not be read from the ROM");
-        return false;
+    bool read = true;
+    for (int i = 0; i < NW_CD_AREAS; i++) {
+        NwCArea *a = &nw_c.areas[i];
+        a->data = SDL_calloc(1, sizeof(*a->data));
+        read = read && a->data && nw_castle_decode(rom, 8u * 1024u * 1024u, (NwCdArea)i, a->data);
     }
-    for (int i = 0; i < nw_c.hall->ntris; i++) {
-        const NwCdTri *t = &nw_c.hall->tris[i];
-        NwCVert v[3];
-        for (int k = 0; k < 3; k++) {
-            struct nuvec_s p = nw_c_world(t->v[k].pos);
-            v[k] = (NwCVert){ { p.x, p.y, p.z },
-                              { t->v[k].uv[0], t->v[k].uv[1] },
-                              { t->v[k].col[0], t->v[k].col[1], t->v[k].col[2] } };
-        }
-        nw_c_split(t->texture, v[0], v[1], v[2], 0);
+    for (int i = 0; read && i < NW_CD_AREAS; i++) {
+        nw_c_place(nw_c.areas[i].data);
+        read = nw_c_terrain(&nw_c.areas[i]);
     }
-    if (!nw_c_terrain(nw_c.hall)) {
+    if (!read) {
+        nw_log_warn(NW_LOG_APP, "castle: the castle could not be read from the ROM");
         return false;
     }
     nw_c.failed = false;
@@ -228,15 +220,62 @@ static bool nw_c_wanted(void)
     return Level == NW_C_WARP_ROOM && nw_mods_enabled(NW_MOD_CASTLE);
 }
 
-static void nw_c_spawn(struct creature_s *c)
+/* Stand the player at a spot (SM64's coordinates). facing: 1 looks along the world's +Z, -1 back. */
+static void nw_c_stand(struct creature_s *c, const float sm[3], float facing)
 {
-    static const float spawn[3] = { -1023.0f, 0.0f, 1152.0f }; /* where SM64 puts Mario */
-    struct nuvec_s p = nw_c_world(spawn);
+    struct nuvec_s p = nw_c_world(sm);
     c->obj.pos = (struct nuvec_s){ p.x, p.y - c->obj.bot * c->obj.SCALE + 0.3f, p.z };
     c->obj.oldpos = c->obj.pos;
     c->obj.mom = (struct nuvec_s){ 0.0f, 0.0f, 0.0f };
     c->obj.shadow = p.y;
-    nw_c.cam = (struct nuvec_s){ p.x, p.y + 2.5f, p.z - NW_C_CAM_FAR };
+    c->obj.hdg = facing > 0.0f ? 0 : 0x8000;
+    nw_c.safe = c->obj.pos;
+    nw_c.cam = (struct nuvec_s){ p.x, p.y + 2.5f, p.z - NW_C_CAM_FAR * facing };
+}
+
+static void nw_c_install(int area)
+{
+    NwCArea *a = &nw_c.areas[area];
+    nw_c.area = area;
+    CurTerr->terr = a->situs;
+    CurTerr->terrlist[0] = 0;
+    CurTerr->terrgroupcnt = 1;
+    CurTerr->terrgroup[0].start = 0;
+    CurTerr->terrgroup[0].count = 1;
+    CurTerr->terrgroup[0].bounds[0] = a->situs[0].min.x;
+    CurTerr->terrgroup[0].bounds[1] = a->situs[0].min.z;
+    CurTerr->terrgroup[0].bounds[2] = a->situs[0].max.x;
+    CurTerr->terrgroup[0].bounds[3] = a->situs[0].max.z;
+    CurTerr->terrgroup[256].count = 0;                     /* no moving platforms */
+    memset(CurTerr->pollist, 0, sizeof(CurTerr->pollist)); /* cached scans of the old terrain */
+}
+
+/* SM64's own spots: Mario's start, the two front doors, and just beyond each door. */
+static const float nw_c_start[3] = { -1328.0f, 260.0f, 4664.0f };
+static const float nw_c_outer_door[3] = { 0.0f, 803.0f, -3155.0f };
+static const float nw_c_outer_step[3] = { 0.0f, 803.0f, -2700.0f };
+static const float nw_c_inner_door[3] = { -1023.0f, 0.0f, 2202.0f };
+static const float nw_c_inner_step[3] = { -1023.0f, 0.0f, 1700.0f };
+
+static bool nw_c_at_door(const struct creature_s *c, const float sm[3])
+{
+    struct nuvec_s d = nw_c_world(sm);
+    float dx = c->obj.pos.x - d.x, dz = c->obj.pos.z - d.z;
+    return dx * dx + dz * dz < NW_C_DOOR * NW_C_DOOR && fabsf(c->obj.pos.y - d.y) < 2.0f;
+}
+
+/* In the moat or the lake, deeper than the knees: Crash cannot swim. */
+static bool nw_c_drowned(const struct creature_s *c, const NwCdHall *h)
+{
+    float x = (c->obj.pos.x - NW_C_X) * NW_C_SCALE, z = (NW_C_Z - c->obj.pos.z) * NW_C_SCALE;
+    for (int i = 0; i < h->nwaters; i++) {
+        const float *w = h->waters[i];
+        if (x > w[0] && x < w[2] && z > w[1] && z < w[3] &&
+            c->obj.pos.y < w[4] / NW_C_SCALE_Y + NW_C_Y - 0.4f) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void nw_castle_pre(struct creature_s *c, struct nupad_s *pad)
@@ -257,27 +296,34 @@ void nw_castle_pre(struct creature_s *c, struct nupad_s *pad)
     if (!nw_c_load()) {
         return;
     }
-    if (CurTerr->terr != nw_c.situs) { /* a freshly loaded Warp Room */
+    if (CurTerr->terr != nw_c.areas[nw_c.area].situs) { /* a freshly loaded Warp Room */
         nw_c.here = false;
         if (++nw_c.wait < 30) {
             return;
         }
-        CurTerr->terr = nw_c.situs;
-        CurTerr->terrlist[0] = 0;
-        CurTerr->terrgroupcnt = 1;
-        CurTerr->terrgroup[0].start = 0;
-        CurTerr->terrgroup[0].count = 1;
-        CurTerr->terrgroup[0].bounds[0] = nw_c.situs[0].min.x;
-        CurTerr->terrgroup[0].bounds[1] = nw_c.situs[0].min.z;
-        CurTerr->terrgroup[0].bounds[2] = nw_c.situs[0].max.x;
-        CurTerr->terrgroup[0].bounds[3] = nw_c.situs[0].max.z;
-        CurTerr->terrgroup[256].count = 0;              /* no moving platforms */
-        memset(CurTerr->pollist, 0, sizeof(CurTerr->pollist)); /* cached scans of the old terrain */
-        nw_c_spawn(c);
+        nw_c_install(NW_CD_GROUNDS);
+        nw_c_stand(c, nw_c_start, 1.0f);
         nw_c.here = true;
+    } else if (nw_c.area == NW_CD_GROUNDS && nw_c_at_door(c, nw_c_outer_door)) {
+        nw_c_install(NW_CD_HALL);
+        nw_c_stand(c, nw_c_inner_step, 1.0f);
+    } else if (nw_c.area == NW_CD_HALL && nw_c_at_door(c, nw_c_inner_door)) {
+        nw_c_install(NW_CD_GROUNDS);
+        nw_c_stand(c, nw_c_outer_step, -1.0f);
     }
-    if (c->obj.pos.y < nw_c.floor_y - 4.0f) { /* out through a doorway */
-        nw_c_spawn(c);
+    const NwCArea *a = &nw_c.areas[nw_c.area];
+    if (nw_c_drowned(c, a->data)) { /* back to the last dry ground */
+        c->obj.pos = c->obj.oldpos = nw_c.safe;
+        c->obj.mom = (struct nuvec_s){ 0.0f, 0.0f, 0.0f };
+    } else if (c->obj.ground) {
+        nw_c.safe = c->obj.pos;
+    }
+    if (c->obj.pos.y < a->floor_y - 4.0f) { /* out through a gap */
+        if (nw_c.area == NW_CD_GROUNDS) {
+            nw_c_stand(c, nw_c_start, 1.0f);
+        } else {
+            nw_c_stand(c, nw_c_inner_step, 1.0f);
+        }
     }
     nw_c.turn = 0;
     if (pad) {
@@ -290,8 +336,9 @@ static float nw_c_ray(struct nuvec_s a, struct nuvec_s b)
 {
     float best = 1.0f;
     float dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-    for (int i = 0; i < nw_c.hall->nsolid; i++) {
-        const float(*v)[3] = nw_c.solid[i];
+    const NwCArea *area = &nw_c.areas[nw_c.area];
+    for (int i = 0; i < area->nsolid; i++) {
+        const float(*v)[3] = area->solid[i];
         float e1x = v[1][0] - v[0][0], e1y = v[1][1] - v[0][1], e1z = v[1][2] - v[0][2];
         float e2x = v[2][0] - v[0][0], e2y = v[2][1] - v[0][1], e2z = v[2][2] - v[0][2];
         float px = dy * e2z - dz * e2y, py = dz * e2x - dx * e2z, pz = dx * e2y - dy * e2x;
@@ -341,6 +388,7 @@ bool nw_castle_camera(struct cammtx_s *cam)
     struct nuvec_s eye = { look.x + (nw_c.cam.x - look.x) * t, look.y + (nw_c.cam.y - look.y) * t,
                            look.z + (nw_c.cam.z - look.z) * t };
 
+    nw_c.eye = eye;
     float fx = look.x - eye.x, fy = look.y - eye.y, fz = look.z - eye.z;
     int x = -NuAtan2D(fy, sqrtf(fx * fx + fz * fz)) & 0xFFFF;
     int y = NuAtan2D(fx, fz) & 0xFFFF;
@@ -361,29 +409,114 @@ bool nw_castle_camera(struct cammtx_s *cam)
 
 /* --- drawing ---------------------------------------------------------------------------------- */
 
+static struct numtl_s *nw_c_material(const uint8_t *abgr, int w, int h, const NwCdTexture *tex)
+{
+    struct nutex_s spec = { 3, w, h, 1, (void *)abgr, NULL };
+    struct numtl_s *mtl = NuMtlCreate(1);
+    bool water = tex && tex->water, decal = tex && tex->decal, blend = water || decal || (tex && tex->cutout);
+    mtl->diffuse.r = mtl->diffuse.g = mtl->diffuse.b = 0.0f;
+    mtl->alpha = blend ? 0.999f : 1.0f;
+    mtl->attrib.cull = 2;
+    mtl->attrib.lighting = 2; /* the light is in the vertex colours */
+    mtl->attrib.zmode = decal || water ? 1 : 0;
+    mtl->attrib.alpha = blend ? 1 : 0;
+    mtl->attrib.afail = 0; /* a hole in a railing or a leaf writes nothing */
+    mtl->attrib.filter = 1;
+    mtl->attrib.utc = tex && tex->clamp_u ? 1 : 0;
+    mtl->attrib.vtc = tex && tex->clamp_v ? 1 : 0;
+    mtl->sort_pri = water ? 103 : decal ? 101 : 0;
+    mtl->tid = NuTexCreate(&spec);
+    NuMtlUpdate(mtl);
+    return mtl;
+}
+
 static void nw_c_materials(void)
 {
-    for (int i = 0; i < nw_c.hall->ntextures; i++) {
-        const NwCdTexture *tex = &nw_c.hall->textures[i];
-        struct nutex_s spec = { 3, tex->w, tex->h, 1, tex->abgr, NULL };
-        struct numtl_s *mtl = NuMtlCreate(1);
-        mtl->diffuse.r = mtl->diffuse.g = mtl->diffuse.b = 0.0f;
-        bool blend = tex->cutout || tex->decal;
-        mtl->alpha = blend ? 0.999f : 1.0f;
-        mtl->attrib.cull = 2;
-        mtl->attrib.lighting = 2; /* the light is in the vertex colours */
-        mtl->attrib.zmode = tex->decal ? 1 : 0;
-        mtl->attrib.alpha = blend ? 1 : 0;
-        mtl->attrib.afail = 0; /* a hole in a railing writes nothing */
-        mtl->attrib.filter = 1;
-        mtl->attrib.utc = tex->clamp_u ? 1 : 0;
-        mtl->attrib.vtc = tex->clamp_v ? 1 : 0;
-        mtl->sort_pri = tex->decal ? 101 : 0;
-        mtl->tid = NuTexCreate(&spec);
-        NuMtlUpdate(mtl);
-        nw_c.mtl[i] = mtl;
+    static uint8_t white[4 * 4 * 4];
+    memset(white, 0xFF, sizeof(white));
+    for (int i = 0; i < NW_CD_AREAS; i++) {
+        NwCArea *a = &nw_c.areas[i];
+        for (int t = 0; t < a->data->ntextures; t++) {
+            const NwCdTexture *tex = &a->data->textures[t];
+            a->mtl[t] = nw_c_material(tex->abgr, tex->w, tex->h, tex);
+        }
     }
+    nw_c.sky = nw_c_material(white, 4, 4, NULL);
     nw_c.mtl_made = true;
+}
+
+/* Triangles sharing a material. colour 255 is the texture's own. */
+static void nw_c_batch(struct numtl_s *mtl, const NwCdTri *const *tris, int n, uint8_t alpha, float u, float v_off)
+{
+    NwVuSpriteVertex *v;
+    if (!n) {
+        return;
+    }
+    NuRndrStreamAddMtl(&mtl->rs, mtl);
+    NuRndrSetLocalMtx(&numtx_identity, 2);
+    nw_rndr_verts(&mtl->rs, NW_VERTS_TRIS, (uint32_t)n * 3, &v);
+    for (int t = 0; t < n; t++) {
+        for (int k = 0; k < 3; k++, v++) {
+            const NwCdVert *s = &tris[t]->v[k];
+            memset(v, 0, sizeof(*v));
+            v->pos[0] = s->pos[0], v->pos[1] = s->pos[1], v->pos[2] = s->pos[2];
+            v->tex[0] = (float)(int)((s->uv[0] + u) * 4096.0f);
+            v->tex[1] = (float)(int)((s->uv[1] + v_off) * 4096.0f);
+            for (int j = 0; j < 3; j++) {
+                v->col[j] = (uint8_t)(s->col[j] * (128.0f / 255.0f));
+            }
+            v->col[3] = alpha;
+        }
+    }
+}
+
+/* A box of graded blue round the camera. */
+static void nw_c_draw_sky(void)
+{
+    static const float corner[8][3] = { { -1, -1, -1 }, { 1, -1, -1 }, { 1, -1, 1 }, { -1, -1, 1 },
+                                        { -1, 1, -1 },  { 1, 1, -1 },  { 1, 1, 1 },  { -1, 1, 1 } };
+    static const uint8_t face[12][3] = { { 0, 1, 5 }, { 0, 5, 4 }, { 1, 2, 6 }, { 1, 6, 5 }, { 2, 3, 7 }, { 2, 7, 6 },
+                                         { 3, 0, 4 }, { 3, 4, 7 }, { 4, 5, 6 }, { 4, 6, 7 }, { 0, 2, 1 }, { 0, 3, 2 } };
+    NwCdTri tris[12];
+    const NwCdTri *list[12];
+    for (int i = 0; i < 12; i++) {
+        for (int k = 0; k < 3; k++) {
+            const float *p = corner[face[i][k]];
+            bool top = p[1] > 0.0f;
+            tris[i].v[k] = (NwCdVert){ { nw_c.eye.x + p[0] * NW_C_SKY, nw_c.eye.y + p[1] * NW_C_SKY * 0.6f,
+                                         nw_c.eye.z + p[2] * NW_C_SKY },
+                                       { 0.0f, 0.0f },
+                                       { top ? 70.0f : 190.0f, top ? 130.0f : 220.0f, top ? 235.0f : 255.0f } };
+        }
+        list[i] = &tris[i];
+    }
+    nw_c_batch(nw_c.sky, list, 12, 0x80, 0.0f, 0.0f);
+}
+
+/* Each tree is one pair of triangles, turned to face the camera. */
+static void nw_c_draw_trees(const NwCArea *a)
+{
+    const NwCdHall *h = a->data;
+    for (int i = 0; i < h->ntrees; i++) {
+        struct nuvec_s base = nw_c_world(h->trees[i]);
+        float dx = base.x - nw_c.eye.x, dz = base.z - nw_c.eye.z;
+        float len = sqrtf(dx * dx + dz * dz);
+        if (len < 0.01f) {
+            continue;
+        }
+        float rx = dz / len, rz = -dx / len;
+        for (int half = 0; half < 2; half++) {
+            NwCdTri t = h->tree[half];
+            for (int k = 0; k < 3; k++) {
+                float side = h->tree[half].v[k].pos[0] / NW_C_SCALE, up = h->tree[half].v[k].pos[1] / NW_C_SCALE_Y;
+                t.v[k].pos[0] = base.x + rx * side;
+                t.v[k].pos[1] = base.y + up;
+                t.v[k].pos[2] = base.z + rz * side;
+            }
+            const NwCdTri *one = &t;
+            nw_c_batch(a->mtl[t.texture], &one, 1, 0x80, 0.0f, 0.0f);
+        }
+    }
 }
 
 void nw_castle_draw(void)
@@ -394,39 +527,28 @@ void nw_castle_draw(void)
     if (!nw_c.mtl_made) {
         nw_c_materials();
     }
-    for (int tex = 0; tex < nw_c.hall->ntextures; tex++) {
-        struct numtl_s *mtl = nw_c.mtl[tex];
-        int i = 0;
-        while (i < nw_c.ntris) {
-            const NwCTri *batch[256];
-            int n = 0;
-            for (; i < nw_c.ntris && n < 256; i++) {
-                if (nw_c.tris[i].texture == tex) {
-                    batch[n++] = &nw_c.tris[i];
-                }
+    const NwCArea *a = &nw_c.areas[nw_c.area];
+    const NwCdHall *h = a->data;
+    nw_c.frames++;
+    float flow = (float)(nw_c.frames % 512u) / 512.0f; /* the water moves */
+    if (nw_c.area == NW_CD_GROUNDS) {
+        nw_c_draw_sky();
+    }
+    for (int tex = 0; tex < h->ntextures; tex++) {
+        bool water = h->textures[tex].water;
+        const NwCdTri *batch[128];
+        int n = 0;
+        for (int i = 0; i <= h->ntris; i++) {
+            if (i < h->ntris && h->tris[i].texture == tex) {
+                batch[n++] = &h->tris[i];
             }
-            if (!n) {
-                break;
-            }
-            NwVuSpriteVertex *v;
-            NuRndrStreamAddMtl(&mtl->rs, mtl);
-            NuRndrSetLocalMtx(&numtx_identity, 2);
-            nw_rndr_verts(&mtl->rs, NW_VERTS_TRIS, (uint32_t)n * 3, &v);
-            for (int t = 0; t < n; t++) {
-                for (int k = 0; k < 3; k++, v++) {
-                    const NwCVert *s = &batch[t]->v[k];
-                    memset(v, 0, sizeof(*v));
-                    v->pos[0] = s->pos[0], v->pos[1] = s->pos[1], v->pos[2] = s->pos[2];
-                    v->tex[0] = (float)(int)(s->uv[0] * 4096.0f);
-                    v->tex[1] = (float)(int)(s->uv[1] * 4096.0f);
-                    for (int j = 0; j < 3; j++) {
-                        v->col[j] = (uint8_t)(s->col[j] * (128.0f / 255.0f));
-                    }
-                    v->col[3] = 0x80;
-                }
+            if (n == 128 || i == h->ntris) {
+                nw_c_batch(a->mtl[tex], batch, n, water ? 0x50 : 0x80, water ? flow : 0.0f, water ? flow : 0.0f);
+                n = 0;
             }
         }
     }
+    nw_c_draw_trees(a);
 }
 
 void nw_castle_release(void)
