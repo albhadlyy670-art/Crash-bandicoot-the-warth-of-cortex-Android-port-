@@ -89,7 +89,7 @@ static bool k_load(void)
     k.tried = true;
     char path[1024];
     size_t size = 0;
-    SDL_snprintf(path, sizeof(path), "%skratos.nwm", k.root);
+    SDL_snprintf(path, sizeof(path), "%skratos2.nwm", k.root);
     uint8_t *p = SDL_LoadFile(path, &size);
     uint32_t h[7];
     if (!p || size < 32 || memcmp(p, "NWM1", 4) != 0) {
