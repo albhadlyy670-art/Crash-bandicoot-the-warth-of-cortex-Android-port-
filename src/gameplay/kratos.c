@@ -53,10 +53,38 @@ void nw_kratos_set_root(const char *root)
     k.tried = false;
 }
 
+/* The data folder is private on Android, so the player picks the file and it is copied in. */
+static SDL_AtomicInt k_picked;
+
+static void SDLCALL k_pick_done(void *user, const char *const *list, int filter)
+{
+    char *dest = user;
+    (void)filter;
+    size_t size = 0;
+    void *data = list && list[0] ? SDL_LoadFile(list[0], &size) : NULL;
+    if (data && size > 32 && memcmp(data, "NWM1", 4) == 0 && SDL_SaveFile(dest, data, size)) {
+        SDL_SetAtomicInt(&k_picked, 1);
+    } else {
+        nw_log_warn(NW_LOG_APP, "kratos: no model picked: %s", SDL_GetError());
+    }
+    SDL_free(data);
+    SDL_free(dest);
+}
+
+static void k_pick(const char *dest)
+{
+    static bool asked; /* once a run */
+    if (asked) return;
+    asked = true;
+    char *copy = SDL_strdup(dest);
+    if (copy) SDL_ShowOpenFileDialog(k_pick_done, copy, NULL, NULL, 0, NULL, false);
+}
+
 /* "NWM1", nverts, 4 clip lengths, tex w, tex h; texture; uv; positions per frame. */
 static bool k_load(void)
 {
     if (k.file) return true;
+    if (SDL_CompareAndSwapAtomicInt(&k_picked, 1, 0)) k.tried = false;
     if (k.tried || !k.root) return false;
     k.tried = true;
     char path[1024];
@@ -67,6 +95,7 @@ static bool k_load(void)
     if (!p || size < 32 || memcmp(p, "NWM1", 4) != 0) {
         nw_log_warn(NW_LOG_APP, "kratos: no valid %s", path);
         SDL_free(p);
+        k_pick(path);
         return false;
     }
     memcpy(h, p + 4, sizeof(h));
