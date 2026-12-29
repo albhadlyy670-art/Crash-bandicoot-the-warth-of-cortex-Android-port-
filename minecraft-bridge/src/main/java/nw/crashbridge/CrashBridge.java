@@ -259,20 +259,27 @@ public class CrashBridge implements ClientModInitializer {
         nz /= length;
         double longest = Math.max(Math.sqrt(ux * ux + uy * uy + uz * uz), Math.sqrt(wx * wx + wy * wy + wz * wz));
         int steps = (int) Math.min(400, Math.ceil(longest * 3) + 1);
-        boolean floor = ny > 0.6;
+        if (ny < -0.5) {
+            return; // undersides and ceilings only leave unseen blocks in the way
+        }
+        boolean floor = ny > 0.45;
+        // A crate comes as a sliver at its centre; a real wall is wide, and its blocks go wholly behind it.
+        boolean wide = Math.max(Math.max(Math.abs(ux), Math.abs(uz)), Math.max(Math.abs(wx), Math.abs(wz))) > 0.2;
+        double back = !floor && wide ? 0.5 : 0.05;
         for (int a = 0; a <= steps; a++) {
             for (int b = 0; a + b <= steps; b++) {
                 double s = (double) a / steps, t = (double) b / steps;
-                double x = v[0] + ux * s + wx * t - nx * 0.05;
+                double x = v[0] + ux * s + wx * t - nx * back;
                 double y = v[1] + uy * s + wy * t;
-                double z = v[2] + uz * s + wz * t - nz * 0.05;
+                double z = v[2] + uz * s + wz * t - nz * back;
                 if (Math.abs(x - cx) > 12 || Math.abs(y - cy) > 12 || Math.abs(z - cz) > 12) {
                     continue;
                 }
                 int by;
                 BlockState block = Blocks.BARRIER.getDefaultState(); // invisible: Crash draws the level
                 // A floor goes under its surface, to the nearest whole block.
-                by = floor ? (int) Math.round(y) - 1 : (int) Math.floor(y - ny * 0.05);
+                // A wall stops at its top edge instead of standing a block above it.
+                by = floor ? (int) Math.round(y) - 1 : (int) Math.floor(y - (wide ? 0.5 : ny * 0.05));
                 BlockPos pos = new BlockPos((int) Math.floor(x), by, (int) Math.floor(z));
                 if (out.get(pos) != Blocks.BARRIER.getDefaultState()) {
                     out.put(pos, block);
