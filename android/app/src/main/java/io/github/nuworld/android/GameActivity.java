@@ -3,7 +3,6 @@ package io.github.nuworld.android;
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import android.content.ContentValues;
-import android.content.Intent;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
@@ -19,8 +18,6 @@ import org.libsdl.app.SDLActivity;
 /* On every start, saves the log of earlier runs (including a crash) to Downloads/CrashWOC. */
 public class GameActivity extends SDLActivity {
     private WifiManager.MulticastLock multicast;
-    private static final int PICK_PLAYER_ZIP = 4711;
-    private McLoader mc;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -54,62 +51,6 @@ public class GameActivity extends SDLActivity {
         saveReports(); // while the game is still running, so its log lines are there
         super.onStop();
     }
-
-    /* MC PLAYER mod. The game thread calls these (platform/mcjni.c). */
-    private synchronized McLoader mc() {
-        if (mc == null) mc = new McLoader(this);
-        return mc;
-    }
-
-    private volatile boolean picking; // the file screen is open
-
-    public void mcStart() {
-        // After a failure the files are asked for again: what was imported may be what was wrong.
-        if (mc().haveFiles() && mc().state() != McLoader.FAILED) {
-            mc().load(null);
-        } else if (mc().state() != McLoader.WORKING && !picking) {
-            picking = true;
-            runOnUiThread(new Runnable() {
-                @Override
-                public void run() {
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_PLAYER_ZIP);
-                }
-            });
-        }
-    }
-
-    @Override
-    protected void onActivityResult(int request, int result, Intent data) {
-        if (request != PICK_PLAYER_ZIP) {
-            super.onActivityResult(request, result, data);
-        } else {
-            picking = false;
-            if (result == RESULT_OK && data != null && data.getData() != null) {
-                mc().load(data.getData());
-            } else if (mc().haveFiles()) {
-                mc().load(null); // closed the screen: go on with the files already here
-            } else {
-                mc().cancelled();
-            }
-        }
-    }
-
-    public int mcState() { return mc().state(); }
-
-    public String mcStatus() { return mc().status(); }
-
-    public int[] mcArt() { return mc().art(); }
-
-    public void mcSurfaces(float[] triangles, int count) { mc().surfaces(triangles, count); }
-
-    public void mcPlace(float x, float y, float z) { mc().place(x, y, z); }
-
-    public boolean mcTick(float forward, float yaw, boolean jump, boolean sprint, boolean sneak, float[] out) {
-        return mc().tick(forward, yaw, jump, sprint, sneak, out);
-    }
-
-    public boolean mcAct(int slot, boolean use, float[] out) { return mc().act(slot, use, out); }
 
     private void saveReports() {
         if (Build.VERSION.SDK_INT < 29) return; // MediaStore Downloads needs Android 10

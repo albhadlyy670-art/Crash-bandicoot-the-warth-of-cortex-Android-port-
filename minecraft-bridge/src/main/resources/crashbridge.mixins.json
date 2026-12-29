@@ -1,7 +1,0 @@
-{
-  "required": true,
-  "package": "nw.crashbridge.mixin",
-  "compatibilityLevel": "JAVA_8",
-  "client": ["ClientTickMixin", "GameRendererMixin", "KeyBindingAccessor"],
-  "injectors": { "defaultRequire": 1 }
-}

@@ -1,8 +1,0 @@
-15:* What went wrong:
-16-Could not determine the dependencies of task ':mcplayer:compileJava'.
-17-> Could not resolve all dependencies for configuration ':mcplayer:compileClasspath'.
-18-   > Could not resolve project :mcstubs.
-19-     Required by:
-20-         project :mcplayer
---
-362:BUILD FAILED in 36s
