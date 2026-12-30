@@ -543,7 +543,7 @@ static void nw_menu_draw_quit(struct cursor_s *cursor, f32 *x, f32 *y, s32 *i)
 /* The port's mods: a row each with its state, then BACK. */
 static void nw_menu_mods_draw(struct cursor_s *cursor)
 {
-    f32 x = 0.0f, y = 0.45f; /* nine mods and BACK */
+    f32 x = 0.0f, y = 0.6f; /* eleven mods and BACK */
     s32 i = 0;
     nw_menu_confirm_text(nw_menu_mods[Game.language], 0, 0.75f, 0.6f, 20);
     for (int m = 0; m < nw_mods_count(); m++) {
