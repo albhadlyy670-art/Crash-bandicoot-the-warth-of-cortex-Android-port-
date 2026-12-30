@@ -1,0 +1,70 @@
+name: sacj engine test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/sacj.yml', 'tools/sacj/**']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack reSA and fetch the engine
+        run: |
+          set -eu
+          unzip -q tools/sacj/resa-android-evolved-main.zip -d work
+          cd work/resa-android-evolved-main
+          git init -q upstream/sa_modern
+          cd upstream/sa_modern
+          git fetch -q --depth 1 https://github.com/Almamu/sa_modern.git c529eb8dd5359a9b8cc37e512fc392ffc7ebf9f2
+          git checkout -q FETCH_HEAD
+          for p in ../../patches/sa_modern/000*.patch "$GITHUB_WORKSPACE"/tools/sacj/0005-sacj-library.patch; do
+            echo "applying $p"
+            git apply "$p"
+          done
+
+      - name: Fetch libraries
+        run: |
+          set -eu
+          cd work/resa-android-evolved-main/upstream
+          git clone -q --depth 1 -b SDL2 https://github.com/libsdl-org/SDL.git SDL2
+          git clone -q --depth 1 -b 1.24.3 https://github.com/kcat/openal-soft.git
+          c="$GITHUB_WORKSPACE/work/conan"
+          git clone -q --depth 1 -b v1.3.5 https://github.com/xiph/ogg.git "$c/ogg/s/src"
+          git clone -q --depth 1 -b v1.3.7 https://github.com/xiph/vorbis.git "$c/vorbis/s/src"
+          cmake -S "$c/ogg/s/src" -B /tmp/ogg
+          mkdir -p "$c/b/ogg/p"
+          cp -r "$c/ogg/s/src/include" "$c/b/ogg/p/include"
+          cp /tmp/ogg/include/ogg/config_types.h "$c/b/ogg/p/include/ogg/"
+
+      - name: Install the NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          cd work/resa-android-evolved-main
+          cat >> native/sa/CMakeLists.txt <<'EOF'
+
+          # compile and link libsacj's code together with the engine (test)
+          target_sources(gta_sa PRIVATE ${SA_MODERN}/port/sacj/sacj.cpp)
+          set_source_files_properties(${SA_MODERN}/port/sacj/sacj.cpp TARGET_DIRECTORY gta_sa PROPERTIES
+            INCLUDE_DIRECTORIES "${SA_MODERN}/src/Game;${SA_MODERN}/port/linux/platform"
+            COMPILE_OPTIONS "-funsigned-char;-include;${SA_MODERN}/src/Game/precompiled.h")
+          EOF
+          cmake -G Ninja -S native/sa -B build \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release -DRESA_CONAN="$GITHUB_WORKSPACE/work/conan" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          cmake --build build --target resa_sa -- -k 0 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sacj-build-log
+          path: build.log
