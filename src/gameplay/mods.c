@@ -2,6 +2,7 @@
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
 #include "gameplay/kratos.h"
+#include "gameplay/cj.h"
 
 #include <SDL3/SDL.h>
 
@@ -99,6 +100,7 @@ static const struct {
     { "mario", "MARIO" },
     { "peach_castle", "PEACH CASTLE" },
     { "kratos", "KRATOS" },
+    { "cj", "CJ" },
 };
 
 static bool nw_mods_on[NW_MODS_COUNT];
@@ -140,6 +142,7 @@ void nw_mods_load(const char *root)
     nw_mods_root = root ? SDL_strdup(root) : NULL;
     nw_mario_set_root(root);
     nw_kratos_set_root(root);
+    nw_cj_set_root(root);
     for (int m = 0; m < NW_MODS_COUNT; m++) {
         nw_mods_on[m] = false;
     }
@@ -198,6 +201,13 @@ void nw_mods_toggle(int mod)
         return;
     }
     nw_mods_on[mod] = !nw_mods_on[mod];
+    /* One character at a time: CJ and the others put each other out. */
+    if (mod == NW_MOD_CJ && nw_mods_on[mod]) {
+        nw_mods_on[NW_MOD_MARIO] = nw_mods_on[NW_MOD_KRATOS] = false;
+        nw_cj_pick_file();
+    } else if ((mod == NW_MOD_MARIO || mod == NW_MOD_KRATOS) && nw_mods_on[mod]) {
+        nw_mods_on[NW_MOD_CJ] = false;
+    }
     nw_mods_apply();
     nw_mods_save();
     if ((mod == NW_MOD_MARIO || mod == NW_MOD_CASTLE) && nw_mods_on[mod]) {
@@ -720,6 +730,7 @@ void nw_mods_move(struct creature_s *c, struct nupad_s *pad)
         return; /* the co-op partner moves from the other phone's wire */
     }
     nw_kratos_move(c, pad);
+    nw_cj_move(c, pad);
     nw_mods.combo_square = square_combo;
     nw_mods.combo_triangle = triangle_combo;
 

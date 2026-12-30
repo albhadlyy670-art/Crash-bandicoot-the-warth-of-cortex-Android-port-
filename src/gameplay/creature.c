@@ -16,6 +16,7 @@
 #include "gameplay/mods.h"
 #include "gameplay/mario.h"
 #include "gameplay/castle.h"
+#include "gameplay/cj.h"
 #include "gameplay/slidespin.h"
 #include "gameplay/submarine.h"
 #include "nups2/ps2ctl.h"
@@ -31,7 +32,7 @@ void MovePlayer(struct creature_s *c, struct nupad_s *pad)
     nw_mods_pre(c); /* the title menu's MODS: where the frame started */
     struct nupad_s *real = pad;
     nw_castle_pre(c, pad);
-    MovePlayer__retail(c, nw_mario_pad(c, pad));
+    MovePlayer__retail(c, nw_cj_pad(c, nw_mario_pad(c, pad)));
     nw_jetpack_after(c);
     nw_crunch_push(c);
     nw_mods_move(c, pad);
@@ -66,8 +67,8 @@ void LoadCharacterModels(void)
 void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
 {
     nw_slide_spin_lean(c, count);
-    /* Crash is hidden for this draw only while Mario stands in for him. */
-    bool mario = c == &Character[0] && count == 1 && nw_mario_active(c);
+    /* Crash is hidden for this draw only while Mario, or CJ, stands in for him. */
+    bool mario = c == &Character[0] && count == 1 && (nw_mario_active(c) || nw_cj_active(c));
     signed char hidden = c->obj.invisible;
     if (mario) c->obj.invisible = 1;
     DrawCreatures__retail(c, count, render, shadow);
@@ -78,6 +79,7 @@ void DrawCreatures(struct creature_s *c, s32 count, s32 render, s32 shadow)
         nw_mods_draw();
         nw_castle_draw();
         nw_mario_draw(c);
+        nw_cj_draw(c);
         nw_crunch_draw();
         nw_hitboxes_draw();
         nw_coop_draw_other(); /* the other player's Crash, where the engine skips it */

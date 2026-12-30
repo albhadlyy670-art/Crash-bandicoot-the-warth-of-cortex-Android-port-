@@ -20,6 +20,7 @@ typedef enum NwMod {
     NW_MOD_MARIO,         /* SM64's Mario instead of Crash on foot (gameplay/mario.c) */
     NW_MOD_CASTLE,        /* the Warp Room leads into SM64's castle hall (gameplay/castle.c) */
     NW_MOD_KRATOS,        /* gameplay/kratos.c */
+    NW_MOD_CJ,            /* GTA San Andreas's CJ instead of Crash on foot (gameplay/cj.c) */
     NW_MODS_COUNT,
 } NwMod;
 

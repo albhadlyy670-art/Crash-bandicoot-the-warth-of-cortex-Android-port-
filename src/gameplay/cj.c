@@ -1,0 +1,536 @@
+/* CJ mod: retail still moves the player (ground, walls, crates, enemies, death); CJ is drawn in
+   Crash's place, skinned here from his own animations, with punches instead of the spin and a
+   sprint on R1. */
+#include "gameplay/cj.h"
+
+#include <SDL3/SDL.h>
+#include <math.h>
+#include <string.h>
+
+#include "game/creature.h"
+#include "game/gametypes.h"
+#include "gameplay/mods.h"
+#include "gfx/rndr.h"
+#include "nu3d/numtl.h"
+#include "nu3d/nustream.h"
+#include "nu3d/nutex.h"
+#include "numath/numtx.h"
+#include "numath/nuvec.h"
+#include "nups2/ps2ctl.h"
+#include "platform/log.h"
+
+extern struct creature_s *player;
+extern s32 VEHICLECONTROL;
+extern struct numtx_s numtx_identity;
+extern struct cursor_s Cursor;
+extern s32 HitCrates(struct obj_s *obj, s32 destroy);
+extern s32 HitCreatures(struct obj_s *obj, s32 destroy, s32 type);
+
+#define CJ_MAX_BONES 64
+#define CJ_MAX_VERTS 6000
+#define CJ_MAX_INDICES 18000
+#define CJ_CHUNK 3000     /* vertices per draw call, whole triangles */
+#define CJ_HEIGHT 1.35f   /* against Crash's own box */
+#define CJ_REACH 0.45f    /* a punch: this far ahead of him, and this wide (Crash units) */
+#define CJ_BLEND 0.15f    /* seconds from one animation into the next */
+#define CJ_PAD_R1 0x08u
+#define CJ_PAD_CROSS 0x40u
+#define CJ_PAD_SQUARE 0x80u
+
+/* cj2nwm.py's CLIPS, in its order. */
+enum { CJ_IDLE, CJ_WALK, CJ_RUN, CJ_SPRINT, CJ_LAUNCH, CJ_GLIDE, CJ_LAND, CJ_FALL, CJ_PUNCH1, CJ_PUNCH2,
+       CJ_PUNCH3, CJ_PUNCH_RUN, CJ_PUNCH_LOW, CJ_CROUCH, CJ_ROLL, CJ_BORED, CJ_CROUCH_WALK, CJ_CLIPS };
+
+typedef struct { uint32_t bone; float weight, p[3]; } CjInfluence;
+typedef struct { float uv[2]; CjInfluence in[3]; } CjVertex;
+
+static struct {
+    char *root;
+    uint8_t *file;
+    bool tried;
+    uint32_t nbones, nverts, nindices, atlas;
+    float low, height, frame[9];
+    const uint8_t *tex;
+    const uint8_t *bones;  /* parent, position in it: 16 bytes each */
+    const CjVertex *verts;
+    const uint16_t *index;
+    struct { uint32_t frames; float seconds, speed; const float *quat, *trans; } clip[CJ_CLIPS];
+    struct numtl_s *mtl;
+
+    /* what he is doing */
+    int anim, combo;
+    float t, blend, attack, hit_at, air, land, idle, speed;
+    bool square, queued;
+    struct nuvec_s last_pos;
+    Uint64 last_ns;
+    float from[CJ_MAX_BONES][4], now[CJ_MAX_BONES][4], root_pos[2][3], from_root[2][3];
+    struct nuvec_s skin[CJ_MAX_VERTS], normal[CJ_MAX_VERTS];
+} cj;
+
+/* --- cj.bin ----------------------------------------------------------------------------------- */
+
+void nw_cj_set_root(const char *root)
+{
+    SDL_free(cj.root);
+    cj.root = root ? SDL_strdup(root) : NULL;
+    cj.tried = false;
+}
+
+/* The data folder is private on Android, so the player picks the file and it is copied in. */
+static SDL_AtomicInt cj_picked;
+
+static void SDLCALL cj_pick_done(void *user, const char *const *list, int filter)
+{
+    char *dest = user;
+    (void)filter;
+    size_t size = 0;
+    void *data = list && list[0] ? SDL_LoadFile(list[0], &size) : NULL;
+    if (data && size > 64 && memcmp(data, "CJM1", 4) == 0 && SDL_SaveFile(dest, data, size)) {
+        SDL_SetAtomicInt(&cj_picked, 1);
+    } else {
+        nw_log_warn(NW_LOG_APP, "cj: that is not cj.bin");
+    }
+    SDL_free(data);
+    SDL_free(dest);
+}
+
+static void SDLCALL cj_show_picker(void *dest)
+{
+    SDL_ShowOpenFileDialog(cj_pick_done, dest, NULL, NULL, 0, NULL, false);
+}
+
+static bool cj_parse(const uint8_t *p, size_t size)
+{
+    uint32_t h[5];
+    size_t at = 4 + sizeof(h) + 8 + sizeof(cj.frame);
+    if (size < at || memcmp(p, "CJM1", 4) != 0) {
+        return false;
+    }
+    memcpy(h, p + 4, sizeof(h));
+    cj.nbones = h[0], cj.nverts = h[1], cj.nindices = h[2], cj.atlas = h[4];
+    if (!cj.nbones || cj.nbones > CJ_MAX_BONES || !cj.nverts || cj.nverts > CJ_MAX_VERTS || !cj.nindices ||
+        cj.nindices > CJ_MAX_INDICES || cj.nindices % 3 || h[3] != CJ_CLIPS || !cj.atlas || cj.atlas > 2048) {
+        return false;
+    }
+    memcpy(&cj.low, p + 24, 4);
+    memcpy(&cj.height, p + 28, 4);
+    memcpy(cj.frame, p + 32, sizeof(cj.frame));
+    size_t tex = (size_t)cj.atlas * cj.atlas * 4;
+    size_t indices = ((size_t)cj.nindices * 2 + 3) & ~(size_t)3;
+    size_t fixed = tex + (size_t)cj.nbones * 16 + (size_t)cj.nverts * sizeof(CjVertex) + indices;
+    if (size < at + fixed || !(cj.height > 0.1f)) {
+        return false;
+    }
+    cj.tex = p + at;
+    cj.bones = cj.tex + tex;
+    cj.verts = (const CjVertex *)(cj.bones + (size_t)cj.nbones * 16);
+    cj.index = (const uint16_t *)((const uint8_t *)cj.verts + (size_t)cj.nverts * sizeof(CjVertex));
+    at += fixed;
+    for (uint32_t b = 0; b < cj.nbones; b++) {
+        int32_t parent;
+        memcpy(&parent, cj.bones + b * 16, 4);
+        if (parent >= (int32_t)b) {
+            return false;
+        }
+    }
+    for (uint32_t v = 0; v < cj.nverts; v++) {
+        for (int k = 0; k < 3; k++) {
+            if (cj.verts[v].in[k].bone >= cj.nbones) {
+                return false;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < cj.nindices; i++) {
+        if (cj.index[i] >= cj.nverts) {
+            return false;
+        }
+    }
+    for (int c = 0; c < CJ_CLIPS; c++) {
+        uint32_t n;
+        if (size < at + 12) {
+            return false;
+        }
+        memcpy(&n, p + at, 4);
+        memcpy(&cj.clip[c].seconds, p + at + 4, 4);
+        memcpy(&cj.clip[c].speed, p + at + 8, 4);
+        at += 12;
+        size_t quats = (size_t)n * cj.nbones * 16, trans = (size_t)n * 24;
+        if (n < 2 || n > 1000 || size < at + quats + trans || !(cj.clip[c].seconds > 0.0f)) {
+            return false;
+        }
+        cj.clip[c].frames = n;
+        cj.clip[c].quat = (const float *)(p + at);
+        cj.clip[c].trans = (const float *)(p + at + quats);
+        at += quats + trans;
+    }
+    return at == size;
+}
+
+static bool cj_load(void)
+{
+    if (cj.file) return true;
+    if (SDL_CompareAndSwapAtomicInt(&cj_picked, 1, 0)) cj.tried = false;
+    if (cj.tried || !cj.root) return false;
+    cj.tried = true; /* until CJ is toggled again, or a file is picked */
+    char path[1024];
+    size_t size = 0;
+    SDL_snprintf(path, sizeof(path), "%scj.bin", cj.root);
+    uint8_t *p = SDL_LoadFile(path, &size);
+    if (!p || !cj_parse(p, size)) {
+        nw_log_warn(NW_LOG_APP, "cj: no valid %s: turn MODS > CJ off and on to choose it", path);
+        SDL_free(p);
+        return false;
+    }
+    cj.file = p;
+    return true;
+}
+
+void nw_cj_pick_file(void)
+{
+    char *dest = NULL;
+    cj.tried = false;
+    if (cj_load() || !cj.root || SDL_asprintf(&dest, "%scj.bin", cj.root) < 0) {
+        return; /* there, and good: no need to ask */
+    }
+    SDL_RunOnMainThread(cj_show_picker, dest, false);
+}
+
+/* --- the pose --------------------------------------------------------------------------------- */
+
+static void cj_nlerp(float *out, const float *a, const float *b, float f)
+{
+    float sign = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0.0f ? -1.0f : 1.0f;
+    float q[4], len = 0.0f;
+    for (int i = 0; i < 4; i++) {
+        q[i] = a[i] + (b[i] * sign - a[i]) * f;
+        len += q[i] * q[i];
+    }
+    len = len > 0.000001f ? 1.0f / sqrtf(len) : 0.0f;
+    for (int i = 0; i < 4; i++) out[i] = q[i] * len;
+}
+
+static void cj_play(int anim)
+{
+    if (anim == cj.anim) return;
+    memcpy(cj.from, cj.now, sizeof(cj.from));
+    memcpy(cj.from_root, cj.root_pos, sizeof(cj.from_root));
+    cj.anim = anim;
+    cj.t = 0.0f;
+    cj.blend = CJ_BLEND;
+}
+
+static void cj_pose(bool loop)
+{
+    float seconds = cj.clip[cj.anim].seconds;
+    uint32_t n = cj.clip[cj.anim].frames;
+    float t = loop ? fmodf(cj.t, seconds) : SDL_min(cj.t, seconds);
+    float x = SDL_clamp(t / seconds, 0.0f, 1.0f) * (float)(n - 1);
+    uint32_t a = (uint32_t)x, b = SDL_min(a + 1, n - 1);
+    float f = x - (float)a;
+    float in = cj.blend > 0.0f ? 1.0f - cj.blend / CJ_BLEND : 1.0f;
+    for (uint32_t bone = 0; bone < cj.nbones; bone++) {
+        float q[4];
+        cj_nlerp(q, cj.clip[cj.anim].quat + (a * cj.nbones + bone) * 4,
+                 cj.clip[cj.anim].quat + (b * cj.nbones + bone) * 4, f);
+        cj_nlerp(cj.now[bone], cj.from[bone], q, in);
+    }
+    for (int r = 0; r < 2; r++) {
+        for (int k = 0; k < 3; k++) {
+            const float *tr = cj.clip[cj.anim].trans;
+            float v = tr[(a * 2 + r) * 3 + k] * (1.0f - f) + tr[(b * 2 + r) * 3 + k] * f;
+            cj.root_pos[r][k] = cj.from_root[r][k] * (1.0f - in) + v * in;
+        }
+    }
+}
+
+/* Bones into the world, row vectors like cj2nwm.py: 3 rows of turn, then the position. */
+static void cj_skin(void)
+{
+    static float w[CJ_MAX_BONES][4][3];
+    for (uint32_t b = 0; b < cj.nbones; b++) {
+        const float x = cj.now[b][0], y = cj.now[b][1], z = cj.now[b][2], s = cj.now[b][3];
+        float l[4][3] = {
+            { 1 - 2 * (y * y + z * z), 2 * (x * y - z * s), 2 * (x * z + y * s) },
+            { 2 * (x * y + z * s), 1 - 2 * (x * x + z * z), 2 * (y * z - x * s) },
+            { 2 * (x * z - y * s), 2 * (y * z + x * s), 1 - 2 * (x * x + y * y) },
+        };
+        int32_t parent;
+        memcpy(&parent, cj.bones + b * 16, 4);
+        if (b < 2) {
+            memcpy(l[3], cj.root_pos[b], 12);
+        } else {
+            memcpy(l[3], cj.bones + b * 16 + 4, 12);
+        }
+        if (parent < 0) {
+            memcpy(w[b], l, sizeof(l));
+            continue;
+        }
+        for (int r = 0; r < 4; r++) {
+            for (int c = 0; c < 3; c++) {
+                w[b][r][c] = l[r][0] * w[parent][0][c] + l[r][1] * w[parent][1][c] + l[r][2] * w[parent][2][c] +
+                             (r == 3 ? w[parent][3][c] : 0.0f);
+            }
+        }
+    }
+    for (uint32_t v = 0; v < cj.nverts; v++) {
+        float m[3] = { 0.0f, 0.0f, 0.0f };
+        for (int k = 0; k < 3; k++) {
+            const CjInfluence *in = &cj.verts[v].in[k];
+            if (in->weight <= 0.0f) continue;
+            float (*bm)[3] = w[in->bone];
+            for (int c = 0; c < 3; c++) {
+                m[c] += in->weight * (in->p[0] * bm[0][c] + in->p[1] * bm[1][c] + in->p[2] * bm[2][c] + bm[3][c]);
+            }
+        }
+        cj.skin[v].x = m[0] * cj.frame[0] + m[1] * cj.frame[3] + m[2] * cj.frame[6];
+        cj.skin[v].y = m[0] * cj.frame[1] + m[1] * cj.frame[4] + m[2] * cj.frame[7] - cj.low;
+        cj.skin[v].z = m[0] * cj.frame[2] + m[1] * cj.frame[5] + m[2] * cj.frame[8];
+        cj.normal[v] = (struct nuvec_s){ 0.0f, 0.0f, 0.0f };
+    }
+    for (uint32_t i = 0; i + 2 < cj.nindices; i += 3) {
+        const struct nuvec_s *a = &cj.skin[cj.index[i]], *b = &cj.skin[cj.index[i + 1]], *c = &cj.skin[cj.index[i + 2]];
+        struct nuvec_s u = { b->x - a->x, b->y - a->y, b->z - a->z }, t = { c->x - a->x, c->y - a->y, c->z - a->z };
+        struct nuvec_s n = { u.y * t.z - u.z * t.y, u.z * t.x - u.x * t.z, u.x * t.y - u.y * t.x };
+        for (int k = 0; k < 3; k++) {
+            struct nuvec_s *sum = &cj.normal[cj.index[i + k]];
+            sum->x += n.x, sum->y += n.y, sum->z += n.z;
+        }
+    }
+}
+
+/* --- the player ------------------------------------------------------------------------------- */
+
+static bool cj_wanted(const struct creature_s *c)
+{
+    return c && c == player && !c->obj.dead && nw_mods_enabled(NW_MOD_CJ) && !nw_mods_enabled(NW_MOD_MARIO) &&
+           (c->obj.vehicle == -1 || VEHICLECONTROL == 0);
+}
+
+bool nw_cj_active(const struct creature_s *c)
+{
+    return cj_wanted(c) && cj_load();
+}
+
+struct nupad_s *nw_cj_pad(struct creature_s *c, struct nupad_s *pad)
+{
+    static struct nupad_s mine;
+    static bool sprinting;
+    if (!pad || !nw_cj_active(c)) {
+        if (sprinting && c) c->sprint = 0;
+        sprinting = false;
+        return pad;
+    }
+    sprinting = (pad->paddata & CJ_PAD_R1) != 0 && !c->crawl && !c->slide;
+    c->sprint = sprinting; /* retail then walks him at its SPRINTSPEED, through its own collision */
+    mine = *pad;
+    mine.paddata &= ~(CJ_PAD_SQUARE | CJ_PAD_R1);
+    mine.oldpaddata &= ~(CJ_PAD_SQUARE | CJ_PAD_R1);
+    mine.paddata_db &= ~(CJ_PAD_SQUARE | CJ_PAD_R1);
+    return &mine;
+}
+
+/* A punch landing: retail's own crate and creature hits, just ahead of him. */
+static void cj_hit(const struct creature_s *c)
+{
+    struct obj_s hit = c->obj;
+    struct nuvec_s ahead = { 0.0f, 0.0f, CJ_REACH };
+    NuVecRotateY(&ahead, &ahead, c->obj.hdg);
+    hit.pos.x += ahead.x;
+    hit.pos.z += ahead.z;
+    hit.RADIUS = CJ_REACH;
+    hit.SCALE = 1.0f;
+    hit.bot = c->obj.bot * c->obj.SCALE + 0.05f; /* not the crate he stands on */
+    hit.top = c->obj.top * c->obj.SCALE;
+    hit.attack = 2; /* the spin's bit */
+    HitCrates(&hit, 1);
+    HitCreatures(&hit, 1, 2);
+}
+
+static void cj_punch(bool running, bool low)
+{
+    static const int chain[3] = { CJ_PUNCH1, CJ_PUNCH2, CJ_PUNCH3 };
+    int anim = low ? CJ_PUNCH_LOW : running ? CJ_PUNCH_RUN : chain[cj.combo % 3];
+    cj.combo = running || low ? 0 : cj.combo + 1;
+    cj.anim = -1; /* the same punch again starts over */
+    cj_play(anim);
+    cj.attack = SDL_min(cj.clip[anim].seconds, 0.55f);
+    cj.hit_at = cj.attack * 0.6f; /* the fist is out after the first part */
+}
+
+void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
+{
+    if (!nw_cj_active(c)) {
+        cj.last_ns = 0;
+        return;
+    }
+    Uint64 now = SDL_GetTicksNS();
+    bool fresh = !cj.last_ns || now - cj.last_ns > 1000000000u;
+    float dt = fresh ? 0.0f : SDL_min((float)(now - cj.last_ns) * 1e-9f, 0.05f);
+    cj.last_ns = now;
+    if (fresh) {
+        cj.last_pos = c->obj.pos;
+        cj.anim = -1;
+        cj.attack = cj.air = cj.land = cj.idle = cj.speed = 0.0f;
+        cj.combo = 0;
+        cj.queued = cj.square = false;
+    }
+    if (Cursor.menu != -1 && Cursor.menu != 0x1F && Cursor.menu != 0x21 && Cursor.menu != 0x10 && !fresh) {
+        return; /* a menu holds the game still */
+    }
+    float height = (c->obj.top - c->obj.bot) * c->obj.SCALE * CJ_HEIGHT;
+    float per_metre = height > 0.01f ? height / cj.height : 1.0f;
+    float dx = c->obj.pos.x - cj.last_pos.x, dz = c->obj.pos.z - cj.last_pos.z;
+    cj.last_pos = c->obj.pos;
+    if (dt > 0.0f && dx * dx + dz * dz < 1.0f) { /* a warp is not running */
+        float v = sqrtf(dx * dx + dz * dz) / dt / per_metre; /* in his own metres a second */
+        cj.speed += (v - cj.speed) * SDL_min(dt * 12.0f, 1.0f);
+    }
+
+    u16 hold = pad && !c->freeze ? pad->paddata : 0;
+    bool square = (hold & CJ_PAD_SQUARE) != 0 && !(hold & CJ_PAD_CROSS); /* cross + square is the plane's */
+    bool pressed = square && !cj.square;
+    cj.square = square;
+    bool ground = c->obj.ground != 0;
+    bool moving = c->obj.pad_speed > 0.0f && cj.speed > 0.3f;
+
+    if (pressed) {
+        if (cj.attack > 0.0f) {
+            cj.queued = true;
+        } else {
+            cj_punch(moving || !ground, c->crawl != 0);
+        }
+    }
+    if (cj.attack > 0.0f) {
+        cj.attack -= dt;
+        c->obj.attack = 2; /* what touches him mid-punch is punched */
+        if (cj.hit_at > 0.0f && (cj.hit_at -= dt) <= 0.0f) {
+            cj_hit(c);
+        }
+        if (cj.attack <= 0.0f && cj.queued) {
+            cj.queued = false;
+            cj_punch(moving || !ground, c->crawl != 0);
+        }
+    }
+
+    if (!ground) {
+        cj.air += dt;
+    } else if (cj.air > 0.25f) {
+        cj.land = cj.clip[CJ_LAND].seconds;
+        cj.air = 0.0f;
+    } else {
+        cj.air = 0.0f;
+    }
+
+    bool loop = true;
+    float rate = 1.0f;
+    if (cj.attack > 0.0f) {
+        loop = false;
+    } else if (c->slide != 0) {
+        cj_play(CJ_ROLL);
+        loop = false;
+    } else if (!ground && (c->jump != 0 || cj.air > 0.15f)) {
+        cj.combo = 0;
+        if (c->jump != 0 && cj.air < cj.clip[CJ_LAUNCH].seconds) {
+            cj_play(CJ_LAUNCH);
+            loop = false;
+        } else {
+            cj_play(cj.air > 0.8f ? CJ_FALL : CJ_GLIDE);
+        }
+    } else if (c->crawl != 0) {
+        if (moving) {
+            cj_play(CJ_CROUCH_WALK);
+            rate = SDL_clamp(cj.speed / SDL_max(cj.clip[CJ_CROUCH_WALK].speed, 0.1f), 0.6f, 1.6f);
+        } else {
+            cj_play(CJ_CROUCH);
+            loop = false;
+        }
+    } else if (moving) {
+        int anim = c->sprint ? CJ_SPRINT : cj.speed < 3.5f ? CJ_WALK : CJ_RUN;
+        cj_play(anim);
+        if (cj.clip[anim].speed > 0.1f) { /* feet keep pace with the ground */
+            rate = SDL_clamp(cj.speed / cj.clip[anim].speed, 0.6f, 1.6f);
+        }
+        cj.idle = 0.0f;
+        cj.land = 0.0f;
+        cj.combo = 0;
+    } else if (cj.land > 0.0f) {
+        cj.land -= dt;
+        cj_play(CJ_LAND);
+        loop = false;
+    } else {
+        cj.idle += dt;
+        if (cj.idle > 8.0f && cj.idle < 8.0f + cj.clip[CJ_BORED].seconds) {
+            cj_play(CJ_BORED);
+        } else {
+            if (cj.idle >= 8.0f) cj.idle = 0.0f;
+            cj_play(CJ_IDLE);
+        }
+    }
+    cj.t += dt * rate;
+    if (cj.blend > 0.0f) cj.blend = SDL_max(cj.blend - dt, 0.0f);
+    if (fresh) cj.blend = 0.0f; /* no pose yet to blend from */
+    cj_pose(loop);
+}
+
+/* --- drawing ---------------------------------------------------------------------------------- */
+
+static void cj_material(void)
+{
+    struct nutex_s tex = { 3, (int)cj.atlas, (int)cj.atlas, 1, (uint8_t *)cj.tex, NULL };
+    cj.mtl = NuMtlCreate(1);
+    cj.mtl->diffuse.r = cj.mtl->diffuse.g = cj.mtl->diffuse.b = 1.0f;
+    cj.mtl->alpha = 1.0f;
+    cj.mtl->attrib.cull = 2;
+    cj.mtl->attrib.lighting = 2; /* unlit: the shade is in the vertex colour */
+    cj.mtl->attrib.filter = 1;
+    cj.mtl->tid = NuTexCreate(&tex);
+    NuMtlUpdate(cj.mtl);
+}
+
+void nw_cj_draw(struct creature_s *c)
+{
+    if (!nw_cj_active(c) || !cj.last_ns || c->obj.invisible || c->obj.finished != 0 ||
+        (c->obj.invincible != 0 && (c->obj.invincible & 3) < 2)) {
+        return;
+    }
+    if (!cj.mtl) cj_material();
+    cj_skin();
+
+    float scale = (c->obj.top - c->obj.bot) * c->obj.SCALE * CJ_HEIGHT / cj.height;
+    /* His roll goes to his left: turned a quarter, it goes the way he slides. */
+    u16 heading = (u16)(c->obj.hdg - (cj.anim == CJ_ROLL ? 0x4000 : 0));
+    struct nuvec_s feet = { c->obj.pos.x, c->obj.pos.y + c->obj.bot * c->obj.SCALE, c->obj.pos.z };
+    static struct nuvec_s world[CJ_MAX_VERTS];
+    static uint8_t shade[CJ_MAX_VERTS];
+    for (uint32_t i = 0; i < cj.nverts; i++) {
+        struct nuvec_s p = { cj.skin[i].x * scale, cj.skin[i].y * scale, cj.skin[i].z * scale };
+        NuVecRotateY(&p, &p, heading);
+        world[i] = (struct nuvec_s){ feet.x + p.x, feet.y + p.y, feet.z + p.z };
+        const struct nuvec_s *n = &cj.normal[i];
+        float len = sqrtf(n->x * n->x + n->y * n->y + n->z * n->z);
+        float light = 0.75f + 0.25f * (len > 0.0f ? SDL_clamp(n->y / len * 0.8f + 0.4f, -1.0f, 1.0f) : 0.0f);
+        shade[i] = (uint8_t)SDL_clamp(light * 128.0f, 0.0f, 255.0f);
+    }
+    for (uint32_t first = 0; first < cj.nindices; first += CJ_CHUNK) {
+        uint32_t n = SDL_min(cj.nindices - first, (uint32_t)CJ_CHUNK);
+        struct rndrstream_s *rs = &cj.mtl->rs;
+        NwVuSpriteVertex *v;
+        NuRndrStreamAddMtl(rs, cj.mtl);
+        NuRndrSetLocalMtx(&numtx_identity, 2);
+        nw_rndr_verts(rs, NW_VERTS_TRIS, n, &v);
+        for (uint32_t i = first; i < first + n; i++, v++) {
+            uint32_t at = cj.index[i];
+            memset(v, 0, sizeof(*v));
+            v->pos[0] = world[at].x, v->pos[1] = world[at].y, v->pos[2] = world[at].z;
+            v->tex[0] = (float)(int)(cj.verts[at].uv[0] * 4096.0f);
+            v->tex[1] = (float)(int)(cj.verts[at].uv[1] * 4096.0f);
+            v->col[0] = v->col[1] = v->col[2] = shade[at];
+            v->col[3] = 0x80;
+        }
+    }
+}
+
+void nw_cj_release(void)
+{
+    cj.mtl = NULL;
+}
