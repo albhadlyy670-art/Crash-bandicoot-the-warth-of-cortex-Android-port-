@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..ecbde2f
+index 0000000..d0837b2
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,134 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -42,9 +42,17 @@ index 0000000..ecbde2f
 +#include "Core/Timer.h"
 +#include "platform.h"
 +#include "win/win.h"
++#include "win/osw.h"
++#include "win/GameState.h"
++#include "Audio/AudioEngine.h"
 +#include "skeleton/skeleton.h"
 +
 +#include "sacj.h"
++
++// defined in the engine, but in no header
++HRESULT unused_DiCreate8();
++void diPadInit();
++void InitialiseGame();
 +
 +namespace {
 +bool booted;
@@ -82,6 +90,12 @@ index 0000000..ecbde2f
 +    Step("controls");
 +    ControlsManager.MakeControllerActionsBlank();
 +    ControlsManager.InitDefaultControlConfiguration();
++    // as the engine's main() does: without the input objects the first frame crashes
++    Step("input");
++    if (SUCCEEDED(unused_DiCreate8())) {
++        DInput_InitMouseDevice(false);
++        diPadInit();
++    }
 +    Step("rsRWINITIALIZE");
 +    if (!PSGLOBAL(m_field0) || !RsEventHandler(rsRWINITIALIZE, PSGLOBAL(m_field0)))
 +        return 0;
@@ -96,7 +110,9 @@ index 0000000..ecbde2f
 +    Step("timer");
 +    CTimer::Initialise();
 +    Step("game world");
-+    CGame::Initialise("DATA\\GTA.DAT");
++    InitialiseGame();
++    AudioEngine.InitialisePostLoading();
++    gGameState = GS_PLAYING_GAME;
 +    Step("done");
 +    booted = true;
 +    return 1;
