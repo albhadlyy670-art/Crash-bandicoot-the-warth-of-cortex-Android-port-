@@ -22,7 +22,7 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..5324c5e
+index 0000000..34b8f34
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
 @@ -0,0 +1,89 @@
@@ -32,15 +32,15 @@ index 0000000..5324c5e
 +
 +#include <stdlib.h>
 +
-+#include "Camera.h"
-+#include "Game.h"
-+#include "Pad.h"
-+#include "PlayerPed.h"
-+#include "player.h"
-+#include "Timer.h"
++#include "Core/Camera.h"
++#include "Core/Game.h"
++#include "Core/Pad.h"
++#include "Peds/PlayerPed.h"
++#include "Core/player.h"
++#include "Core/Timer.h"
 +#include "platform.h"
 +#include "win/win.h"
-+#include "skeleton.h"
++#include "skeleton/skeleton.h"
 +
 +#include "sacj.h"
 +
