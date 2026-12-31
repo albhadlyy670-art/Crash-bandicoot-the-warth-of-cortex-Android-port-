@@ -1,15 +1,27 @@
-435:> Task :app:mergeDebugNativeLibs FAILED
-436-> Task :app:validateSigningDebug
-437-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798702912255.json
-438-
-439-FAILURE: Build failed with an exception.
-440-
-441:* What went wrong:
-442-Execution failed for task ':app:mergeDebugNativeLibs'.
-443-> A failure occurred while executing com.android.build.gradle.internal.tasks.MergeNativeLibsTask$MergeNativeLibsTaskWorkAction
-444-   > 2 files found with path 'lib/arm64-v8a/libc++_shared.so' from inputs:
-445-      - /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/merged_jni_libs/debug/mergeDebugJniLibFolders/out/arm64-v8a/libc++_shared.so
-446-      - /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libc++_shared.so
+38:> Task :app:processDebugResources FAILED
+39-> Task :app:desugarDebugFileDependencies
+40-
+41-> Task :app:configureCMakeRelWithDebInfo[arm64-v8a]
+42-C/C++: CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake:35 (cmake_minimum_required):
+43-C/C++:   Compatibility with CMake < 3.10 will be removed from a future version of
 --
-706:BUILD FAILED in 1m 48s
-707-30 actionable tasks: 30 executed
+145:* What went wrong:
+146-Execution failed for task ':app:processDebugResources'.
+147-> A failure occurred while executing com.android.build.gradle.internal.res.LinkApplicationAndroidResourcesTask$TaskAction
+148-   > Android resource linking failed
+149:     ERROR: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/src/main/AndroidManifest.xml:18:13-89: AAPT: error: unexpected element <uses-permission> found in <manifest><application>.
+150-         
+151-
+152-* Try:
+153-> Run with --info or --debug option to get more log output.
+154-> Run with --scan to get full insights.
+--
+315:ERROR: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/src/main/AndroidManifest.xml:18:13-89: AAPT: error: unexpected element <uses-permission> found in <manifest><application>.
+316-    
+317-	at com.android.builder.internal.aapt.v2.Aapt2Exception$Companion.create(Aapt2Exception.kt:45)
+318-	at com.android.builder.internal.aapt.v2.Aapt2Exception$Companion.create$default(Aapt2Exception.kt:33)
+319-	at com.android.build.gradle.internal.res.Aapt2ErrorUtils.rewriteException(Aapt2ErrorUtils.kt:262)
+320-	at com.android.build.gradle.internal.res.Aapt2ErrorUtils.rewriteLinkException(Aapt2ErrorUtils.kt:133)
+--
+355:BUILD FAILED in 46s
+356-22 actionable tasks: 22 executed
