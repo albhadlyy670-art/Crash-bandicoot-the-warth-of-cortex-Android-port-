@@ -1,0 +1,15 @@
+435:> Task :app:mergeDebugNativeLibs FAILED
+436-> Task :app:validateSigningDebug
+437-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798702912255.json
+438-
+439-FAILURE: Build failed with an exception.
+440-
+441:* What went wrong:
+442-Execution failed for task ':app:mergeDebugNativeLibs'.
+443-> A failure occurred while executing com.android.build.gradle.internal.tasks.MergeNativeLibsTask$MergeNativeLibsTaskWorkAction
+444-   > 2 files found with path 'lib/arm64-v8a/libc++_shared.so' from inputs:
+445-      - /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/merged_jni_libs/debug/mergeDebugJniLibFolders/out/arm64-v8a/libc++_shared.so
+446-      - /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libc++_shared.so
+--
+706:BUILD FAILED in 1m 48s
+707-30 actionable tasks: 30 executed
