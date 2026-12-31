@@ -51,6 +51,8 @@ jobs:
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
           cd work/resa-android-evolved-main
+          # Linux file names are case sensitive, Windows ones are not
+          sed -i 's#Renderer/Weather.h#Renderer/weather.h#' native/sa/android/cleo_plus.cpp
           cat >> native/sa/CMakeLists.txt <<'EOF'
 
           # compile and link libsacj's code together with the engine (test)
