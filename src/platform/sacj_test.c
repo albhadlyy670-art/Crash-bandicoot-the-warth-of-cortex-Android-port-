@@ -1,8 +1,6 @@
-/* sacj_test.c: temporary test. Loads libsacj.so inside the Crash app, starts the
- * GTA engine with the files in /storage/emulated/0/reSA, creates CJ, makes him
- * stand, walk and jump without drawing him, and shows where he went.
- * Everything printed goes to reSA/sacj_log.txt. */
-#include <SDL3/SDL.h>
+/* sacj_test.c: live test. The real GTA engine runs CJ on its own thread; your cj.c sends it
+ * the controls and draws CJ where the engine says he went. He is still on GTA's ground, so
+ * he walks through Crash's walls. Everything printed goes to reSA/sacj_log.txt. */
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -29,107 +27,98 @@ typedef struct {
 typedef void (*SpawnFn)(SacjVec, float);
 typedef void (*TickFn)(const SacjInput *, float, SacjState *);
 
-/* runs one action for some frames and writes where CJ ends up (y is height) */
-static void phase(TickFn tick, const char *name, SacjInput in, int frames,
-                  char *report, size_t size)
-{
-    SacjState st = {0};
-    float top = -100000.0f;
-    int i;
-    size_t used;
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static SacjInput input;   /* from Crash */
+static SacjVec position;  /* from the engine */
+static int ready, started;
 
-    fprintf(stderr, "sacj test: %s\n", name);
-    for (i = 0; i < frames; i++) {
-        tick(&in, 1.0f / 60.0f, &st);
-        if (st.pos.y > top)
-            top = st.pos.y;
-        if (i % 30 == 0)
-            fprintf(stderr, "sacj test: frame %d pos %.2f %.2f %.2f ground %d\n",
-                    i, st.pos.x, st.pos.y, st.pos.z, st.on_ground);
-        usleep(16000);
-    }
-    used = strlen(report);
-    snprintf(report + used, size - used, "%s: %.1f, %.1f, %.1f (top %.1f) ground %d\n",
-             name, st.pos.x, st.pos.y, st.pos.z, top, st.on_ground);
-}
-
-static void show(const char *text)
-{
-    fprintf(stderr, "sacj test: %s\n", text);
-    fflush(stderr);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "CJ engine test", text, NULL);
-}
-
-static void *sacj_test_run(void *unused)
+static void *engine_run(void *unused)
 {
     int (*init)(const char *);
-    char cwd[1024], text[512];
+    SpawnFn spawn;
+    TickFn tick;
+    SacjVec grove = {2495.0f, 14.0f, -1687.0f};
+    SacjState st = {0};
     void *lib;
-    int fd, ok;
+    int fd, i;
 
     (void)unused;
-    sleep(8);
     fd = open(GTA_DIR "/sacj_log.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) {
-        show("Cannot write in the reSA folder. Allow 'All files access' for this app, then open it again.");
-        return NULL;
+    if (fd >= 0) {
+        dup2(fd, 1);
+        dup2(fd, 2);
+        close(fd);
+        setvbuf(stdout, NULL, _IONBF, 0);
+        setvbuf(stderr, NULL, _IONBF, 0);
     }
-    dup2(fd, 1);
-    dup2(fd, 2);
-    close(fd);
-    setvbuf(stdout, NULL, _IONBF, 0);
-    setvbuf(stderr, NULL, _IONBF, 0);
-
     lib = dlopen("libsacj.so", RTLD_NOW | RTLD_LOCAL);
     init = lib ? (int (*)(const char *))dlsym(lib, "sacj_init") : NULL;
-    if (!init) {
-        snprintf(text, sizeof text, "FAILED to load:\n%s", dlerror());
-        show(text);
+    spawn = lib ? (SpawnFn)dlsym(lib, "sacj_spawn") : NULL;
+    tick = lib ? (TickFn)dlsym(lib, "sacj_tick") : NULL;
+    if (!init || !spawn || !tick) {
+        fprintf(stderr, "sacj live: cannot load: %s\n", dlerror());
         return NULL;
     }
     mkdir(GTA_DIR "/sacj_user", 0755);
     setenv("GTASA_USER_DIR", GTA_DIR "/sacj_user", 1);
-    if (!getcwd(cwd, sizeof cwd))
-        cwd[0] = 0;
-    fprintf(stderr, "sacj test: starting the engine\n");
-    ok = init(GTA_DIR);
-    /* the engine stays in its data folder while CJ runs: it loads files from there */
-    if (!ok) {
-        show("sacj_init returned 0: send sacj_log.txt");
+    if (!init(GTA_DIR)) {
+        fprintf(stderr, "sacj live: sacj_init returned 0\n");
         return NULL;
     }
-
-    {
-        SpawnFn spawn = (SpawnFn)dlsym(lib, "sacj_spawn");
-        TickFn tick = (TickFn)dlsym(lib, "sacj_tick");
-        SacjVec grove = {2495.0f, 14.0f, -1687.0f}; /* Grove Street */
-        SacjInput still = {0}, walk = {0}, jump = {0};
-
-        walk.stick_y = 1.0f;
-        jump.jump = 1;
-        text[0] = 0;
-        fprintf(stderr, "sacj test: creating CJ\n");
-        spawn(grove, 0.0f);
-        fprintf(stderr, "sacj test: CJ created\n");
-        phase(tick, "stand", still, 180, text, sizeof text);
-        phase(tick, "walk", walk, 180, text, sizeof text);
-        phase(tick, "jump", jump, 20, text, sizeof text);
-        phase(tick, "land", still, 100, text, sizeof text);
-        /* give Crash its folder back */
-        if (cwd[0] && chdir(cwd) != 0)
-            fprintf(stderr, "sacj test: could not restore the folder\n");
-        show(text);
+    spawn(grove, 0.0f);
+    for (i = 0;; i++) {
+        SacjInput in;
+        pthread_mutex_lock(&lock);
+        in = input;
+        pthread_mutex_unlock(&lock);
+        tick(&in, 1.0f / 60.0f, &st);
+        pthread_mutex_lock(&lock);
+        position = st.pos;
+        if (i == 120) /* two seconds: he has settled on the street */
+            ready = 1;
+        pthread_mutex_unlock(&lock);
+        usleep(16000);
     }
-    return NULL;
 }
 
-__attribute__((constructor)) static void sacj_test_start(void)
+/* Called by cj.c every frame. moved[] is how far CJ went, in metres, since the anchor.
+ * Returns 0 while the engine is starting, 2 when the anchor was just set, else 1. */
+int sacj_live(float stick_x, float stick_y, int jump, int sprint, int attack, int anchor, float moved[3])
 {
-    pthread_attr_t attr;
-    pthread_t thread;
-    pthread_attr_init(&attr);
-    pthread_attr_setstacksize(&attr, 16 * 1024 * 1024); /* the engine expects a big stack */
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    pthread_create(&thread, &attr, sacj_test_run, NULL);
-    pthread_attr_destroy(&attr);
+    static SacjVec base;
+    static int based;
+    int state = 0;
+
+    if (!started) {
+        pthread_attr_t attr;
+        pthread_t thread;
+        started = 1;
+        pthread_attr_init(&attr);
+        pthread_attr_setstacksize(&attr, 16 * 1024 * 1024);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_create(&thread, &attr, engine_run, NULL);
+        pthread_attr_destroy(&attr);
+    }
+    moved[0] = moved[1] = moved[2] = 0.0f;
+    pthread_mutex_lock(&lock);
+    input.stick_x = stick_x;
+    input.stick_y = stick_y;
+    input.jump = jump;
+    input.sprint = sprint;
+    input.attack = attack;
+    if (anchor)
+        based = 0;
+    if (ready) {
+        state = 1;
+        if (!based) {
+            base = position;
+            based = 1;
+            state = 2;
+        }
+        moved[0] = position.x - base.x;
+        moved[1] = position.y - base.y;
+        moved[2] = position.z - base.z;
+    }
+    pthread_mutex_unlock(&lock);
+    return state;
 }
