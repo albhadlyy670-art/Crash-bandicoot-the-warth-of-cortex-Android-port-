@@ -356,7 +356,7 @@ static void cj_punch(bool running, bool low)
     cj.attack = SDL_min(cj.clip[anim].seconds, 0.55f);
     cj.hit_at = cj.attack * 0.6f; /* the fist is out after the first part */
 }
-
+int sacj_live(float stick_x, float stick_y, int jump, int sprint, int attack, int anchor, float moved[3]);
 void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
 {
     if (!nw_cj_active(c)) {
@@ -387,6 +387,23 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
     }
 
     u16 hold = pad && !c->freeze ? pad->paddata : 0;
+       static struct nuvec_s anchor;
+    float moved[3];
+    float sx = c->obj.pad_speed > 0.0f ? c->obj.pad_dx : 0.0f;
+    float sy = c->obj.pad_speed > 0.0f ? -c->obj.pad_dz : 0.0f;
+    float len = sqrtf(sx * sx + sy * sy);
+    if (len > 1.0f) sx /= len, sy /= len;
+    int state = sacj_live(sx, sy, (hold & CJ_PAD_CROSS) != 0, (hold & CJ_PAD_R1) != 0,
+                          (hold & CJ_PAD_SQUARE) != 0, fresh, moved);
+    if (state == 2) anchor = c->obj.pos;
+    if (state) { /* the GTA engine decides where he is */
+        c->obj.pos.x = anchor.x + moved[0] * per_metre;
+        c->obj.pos.y = anchor.y + moved[1] * per_metre;
+        c->obj.pos.z = anchor.z + moved[2] * per_metre;
+        c->obj.mom = (struct nuvec_s){ 0.0f, 0.0f, 0.0f };
+        c->obj.ground = 1;
+        cj.last_pos = c->obj.pos;
+    }
     bool square = (hold & CJ_PAD_SQUARE) != 0 && !(hold & CJ_PAD_CROSS); /* cross + square is the plane's */
     bool pressed = square && !cj.square;
     cj.square = square;
