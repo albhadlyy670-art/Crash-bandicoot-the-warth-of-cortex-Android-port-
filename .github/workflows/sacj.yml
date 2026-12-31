@@ -53,6 +53,38 @@ jobs:
           # Linux file names are case sensitive, Windows ones are not
           sed -i 's#Renderer/Weather.h#Renderer/weather.h#' native/sa/android/cleo_plus.cpp
           mkdir -p native/sacj
+          cat > native/sacj/stubs.cpp <<'EOF'
+          // libsacj has no reSA app: no mods, no CLEO scripts, no gamepad, no extra graphics
+          #include <string.h>
+          #include "Control/script.h"
+
+          extern "C" {
+          const char *resa_modloader_sustituto(const char *) { return 0; }
+          const char *resa_modloader_imagen() { return 0; }
+          const char *resa_png(unsigned, const char *) { return 0; }
+          bool resa_inspect_enabled() { return false; }
+          bool resa_has_textures() { return false; }
+          void resa_inspect(unsigned, const char *, int, int, int, int) {}
+          void resa_pad_fisico(int *start, int *b, int *derecho) { *start = *b = *derecho = 0; }
+          void resa_botones_por_mando(unsigned char *tactil, unsigned char *fisico)
+          {
+              memset(tactil, 0, 16);
+              memset(fisico, 0, 16);
+          }
+          }
+
+          bool ResaCleoComando(CRunningScript *, Int32, Int8 *) { return false; }
+          bool ResaCleoEsScript(CRunningScript *) { return false; }
+          void ResaCleoOlvidar(CRunningScript *) {}
+          void ResaCleoProcesar() {}
+          void ResaCleoReiniciar() {}
+          void ResaCleoRenderizar() {}
+          const char *ResaCleoTexto(const char *) { return 0; }
+          bool ResaGraficosFiltroColor(RwRGBA, RwRGBA) { return false; }
+          void ResaGraficosFinal(RwRGBA, RwRGBA) {}
+          void ResaMapaTactil() {}
+          void ResaScriptLeeSticks(const char *) {}
+          EOF
           cat > native/sacj/CMakeLists.txt <<'EOF'
           # libsacj without SDL: the engine with no window and no renderer
           cmake_minimum_required(VERSION 3.22)
@@ -80,8 +112,9 @@ jobs:
           target_include_directories(gtasa_port_flags SYSTEM BEFORE INTERFACE ${glue}/include)
           target_compile_options(gtasa_port_flags INTERFACE "SHELL:-include ${glue}/include/resa_android_compat.h")
           set(sacj ${SA_MODERN}/port/sacj/sacj.cpp)
-          target_sources(gta_sa PRIVATE ${sacj})
-          set_source_files_properties(${sacj} TARGET_DIRECTORY gta_sa PROPERTIES
+          set(stubs ${CMAKE_CURRENT_SOURCE_DIR}/stubs.cpp)
+          target_sources(gta_sa PRIVATE ${sacj} ${stubs})
+          set_source_files_properties(${sacj} ${stubs} TARGET_DIRECTORY gta_sa PROPERTIES
             INCLUDE_DIRECTORIES "${SA_MODERN}/src/Game;${SA_MODERN}/port/linux/platform"
             COMPILE_OPTIONS "-funsigned-char;-include;${SA_MODERN}/src/Game/precompiled.h")
           set_target_properties(gta_sa PROPERTIES OUTPUT_NAME sacj PREFIX lib SUFFIX .so)
