@@ -1,5 +1,6 @@
 /* sacj_test.c: temporary test. Loads libsacj.so inside the Crash app, starts the
- * GTA engine with the files in /storage/emulated/0/reSA and shows the result.
+ * GTA engine with the files in /storage/emulated/0/reSA, creates CJ, makes him
+ * stand, walk and jump without drawing him, and shows where he went.
  * Everything printed goes to reSA/sacj_log.txt. */
 #include <SDL3/SDL.h>
 #include <dlfcn.h>
@@ -7,10 +8,50 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #define GTA_DIR "/storage/emulated/0/reSA"
+
+/* the same layouts as in sacj.h */
+typedef struct { float x, y, z; } SacjVec;
+typedef struct {
+    float stick_x, stick_y, camera_yaw;
+    int jump, sprint, crouch, attack, aim, next_weapon, prev_weapon;
+} SacjInput;
+typedef struct {
+    SacjVec pos, vel;
+    float heading;
+    int on_ground, weapon, ammo;
+} SacjState;
+
+typedef void (*SpawnFn)(SacjVec, float);
+typedef void (*TickFn)(const SacjInput *, float, SacjState *);
+
+/* runs one action for some frames and writes where CJ ends up (y is height) */
+static void phase(TickFn tick, const char *name, SacjInput in, int frames,
+                  char *report, size_t size)
+{
+    SacjState st = {0};
+    float top = -100000.0f;
+    int i;
+    size_t used;
+
+    fprintf(stderr, "sacj test: %s\n", name);
+    for (i = 0; i < frames; i++) {
+        tick(&in, 1.0f / 60.0f, &st);
+        if (st.pos.y > top)
+            top = st.pos.y;
+        if (i % 30 == 0)
+            fprintf(stderr, "sacj test: frame %d pos %.2f %.2f %.2f ground %d\n",
+                    i, st.pos.x, st.pos.y, st.pos.z, st.on_ground);
+        usleep(16000);
+    }
+    used = strlen(report);
+    snprintf(report + used, size - used, "%s: %.1f, %.1f, %.1f (top %.1f) ground %d\n",
+             name, st.pos.x, st.pos.y, st.pos.z, top, st.on_ground);
+}
 
 static void show(const char *text)
 {
@@ -52,9 +93,33 @@ static void *sacj_test_run(void *unused)
         cwd[0] = 0;
     fprintf(stderr, "sacj test: starting the engine\n");
     ok = init(GTA_DIR);
-    if (cwd[0] && chdir(cwd) != 0) /* the engine moves to its data folder */
-        fprintf(stderr, "sacj test: could not restore the folder\n");
-    show(ok ? "GTA engine STARTED" : "sacj_init returned 0: send sacj_log.txt");
+    /* the engine stays in its data folder while CJ runs: it loads files from there */
+    if (!ok) {
+        show("sacj_init returned 0: send sacj_log.txt");
+        return NULL;
+    }
+
+    {
+        SpawnFn spawn = (SpawnFn)dlsym(lib, "sacj_spawn");
+        TickFn tick = (TickFn)dlsym(lib, "sacj_tick");
+        SacjVec grove = {2495.0f, 14.0f, -1687.0f}; /* Grove Street */
+        SacjInput still = {0}, walk = {0}, jump = {0};
+
+        walk.stick_y = 1.0f;
+        jump.jump = 1;
+        text[0] = 0;
+        fprintf(stderr, "sacj test: creating CJ\n");
+        spawn(grove, 0.0f);
+        fprintf(stderr, "sacj test: CJ created\n");
+        phase(tick, "stand", still, 180, text, sizeof text);
+        phase(tick, "walk", walk, 180, text, sizeof text);
+        phase(tick, "jump", jump, 20, text, sizeof text);
+        phase(tick, "land", still, 100, text, sizeof text);
+        /* give Crash its folder back */
+        if (cwd[0] && chdir(cwd) != 0)
+            fprintf(stderr, "sacj test: could not restore the folder\n");
+        show(text);
+    }
     return NULL;
 }
 
