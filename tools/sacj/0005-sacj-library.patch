@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..d0837b2
+index 0000000..cd46306
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,149 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -44,6 +44,7 @@ index 0000000..d0837b2
 +#include "win/win.h"
 +#include "win/osw.h"
 +#include "win/GameState.h"
++#include "Animation/CutsceneMgr.h"
 +#include "Audio/AudioEngine.h"
 +#include "skeleton/skeleton.h"
 +
@@ -148,8 +149,22 @@ index 0000000..d0837b2
 +    pad.RightShoulder2 = in->next_weapon ? 255 : 0;
 +    pad.LeftShoulder2 = in->prev_weapon ? 255 : 0;
 +
++    // the new game's script may hold the player's controls: note it, then take them back
++    CPad *p = CPad::GetPad(0);
++    int locked = p->DisablePlayerControls;
++    p->DisablePlayerControls = 0;
++
 +    CTimer::Update();
 +    CGame::Process();
++
++    static unsigned frame;
++    if (frame++ % 30 == 0) {
++        fprintf(stderr, "sacj input: stick %d jump %d | engine sees stick %d jump %d | lock %d cutscene %d "
++                        "pause %d step %.2f mode %d\n",
++                (int)(-in->stick_y * 128.0f), in->jump, p->NewState.LeftStickY, p->NewState.ButtonSquare, locked,
++                (int)CCutsceneMgr::IsCutsceneRunning(), (int)TIMER_PAUSED, CTimer::ms_fTimeStep, p->Mode);
++        fflush(stderr);
++    }
 +
 +    memset(out, 0, sizeof *out);
 +    out->pos = ToCrash(cj->GetPosition());
