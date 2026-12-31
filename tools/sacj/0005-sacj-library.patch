@@ -22,17 +22,19 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..34b8f34
+index 0000000..ecbde2f
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,118 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
 +
++#include <stdio.h>
 +#include <stdlib.h>
 +
 +#include "Core/Camera.h"
++#include "Core/controllerconfig.h"
 +#include "Core/Game.h"
 +#include "Core/Pad.h"
 +#include "Peds/PlayerPed.h"
@@ -47,6 +49,13 @@ index 0000000..34b8f34
 +namespace {
 +bool booted;
 +
++// each step is logged before it runs, so a crash shows where it happened
++void Step(const char *what)
++{
++    fprintf(stderr, "sacj step: %s\n", what);
++    fflush(stderr);
++}
++
 +// GTA is Z up, Crash is Y up
 +CVector ToGta(SacjVec v) { return CVector(v.x, v.z, v.y); }
 +SacjVec ToCrash(const CVector &v) { SacjVec r = {v.x, v.z, v.y}; return r; }
@@ -60,15 +69,35 @@ index 0000000..34b8f34
 +    static char name[] = "sacj";
 +    char *argv[] = {name, NULL};
 +    int argc = 1;
-+    if (!PortSelectDataDirectory(&argc, argv) || !PortWindowInitialise())
++    Step("data folder");
++    if (!PortSelectDataDirectory(&argc, argv))
 +        return 0;
++    Step("window");
++    if (!PortWindowInitialise())
++        return 0;
++    Step("rsINITIALIZE");
 +    if (RsEventHandler(rsINITIALIZE, NULL) == rsEVENTERROR)
 +        return 0;
 +    PSGLOBAL(m_field0) = PortWindowCreate("sacj", RsGlobal.screenWidth, RsGlobal.screenHeight, false);
++    Step("controls");
++    ControlsManager.MakeControllerActionsBlank();
++    ControlsManager.InitDefaultControlConfiguration();
++    Step("rsRWINITIALIZE");
 +    if (!PSGLOBAL(m_field0) || !RsEventHandler(rsRWINITIALIZE, PSGLOBAL(m_field0)))
 +        return 0;
++    Step("camera size");
++    RwRect rect = {0, 0, RsGlobal.screenWidth, RsGlobal.screenHeight};
++    RsEventHandler(rsCAMERASIZE, &rect);
++    Step("essentials");
++    if (!CGame::InitialiseEssentialsAfterRW())
++        return 0;
++    Step("core data");
++    CGame::InitialiseCoreDataAfterRW();
++    Step("timer");
 +    CTimer::Initialise();
++    Step("game world");
 +    CGame::Initialise("DATA\\GTA.DAT");
++    Step("done");
 +    booted = true;
 +    return 1;
 +}
