@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE"/>
+    <!-- libsacj test: read the GTA files in the reSA folder -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <application android:label="CrashWOC" android:hasCode="true" android:largeHeap="true" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
         <activity android:name=".GameActivity" android:exported="true"
             android:screenOrientation="sensorLandscape"
@@ -15,6 +17,5 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-            <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     </application>
 </manifest>
