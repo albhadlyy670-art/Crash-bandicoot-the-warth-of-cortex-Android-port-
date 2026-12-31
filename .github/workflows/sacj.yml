@@ -62,7 +62,7 @@ jobs:
             COMPILE_OPTIONS "-funsigned-char;-include;${SA_MODERN}/src/Game/precompiled.h")
           # name it libsacj.so and hide GTA's own symbols from the Crash game
           set_target_properties(gta_sa PROPERTIES OUTPUT_NAME sacj)
-          file(WRITE ${CMAKE_BINARY_DIR}/sacj.map "{ global: sacj_*; JNI_OnLoad; local: *; };\n")
+          file(WRITE ${CMAKE_BINARY_DIR}/sacj.map "{ global: sacj_*; local: *; };\n")
           target_link_options(gta_sa PRIVATE -Wl,--version-script=${CMAKE_BINARY_DIR}/sacj.map)
           EOF
           cmake -G Ninja -S native/sa -B build \
