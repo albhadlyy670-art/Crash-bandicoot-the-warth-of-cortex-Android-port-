@@ -171,7 +171,7 @@ void sacj_live_place(void)
 
 /* out: x, y, z of his feet in metres from the start, then his speed in metres a second.
  * Returns 0 while he isn't placed, 1 on the ground, 2 in the air. */
-int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, float out[6])
+int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, int aim, int next, float out[6])
 {
     int result = 0;
     pthread_mutex_lock(&lock);
@@ -180,6 +180,8 @@ int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attac
     input.jump = jump;
     input.sprint = sprint;
     input.attack = attack;
+    input.aim = aim;
+    input.next_weapon = next;
     if (placed) {
         out[0] = state.pos.x;
         out[1] = state.pos.y - 1.0f;
