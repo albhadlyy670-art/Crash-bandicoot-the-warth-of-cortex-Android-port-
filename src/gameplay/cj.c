@@ -1,6 +1,6 @@
-/* CJ mod: retail still moves the player (ground, walls, crates, enemies, death); CJ is drawn in
-   Crash's place, skinned here from his own animations, with punches instead of the spin and a
-   sprint on R1. */
+/* CJ mod: the real GTA San Andreas engine (libsacj, on its own thread) moves CJ over the level's
+   collision; he is drawn here from his own animations, chosen by what the engine says he is doing.
+   While the engine is starting, retail moves the player as before. */
 #include "gameplay/cj.h"
 
 #include <SDL3/SDL.h>
@@ -23,8 +23,18 @@ extern struct creature_s *player;
 extern s32 VEHICLECONTROL;
 extern struct numtx_s numtx_identity;
 extern struct cursor_s Cursor;
+extern struct cammtx_s GameCam[];
 extern s32 HitCrates(struct obj_s *obj, s32 destroy);
 extern s32 HitCreatures(struct obj_s *obj, s32 destroy, s32 type);
+extern s32 KillPlayer(struct obj_s *obj, s32 anim);
+
+/* src/platform/sacj_test.c */
+int sacj_live_ready(void);
+void sacj_live_ground(const float *xyz, int count);
+void sacj_live_place(void);
+int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, float out[6]);
+/* the addition at the end of mario.c */
+int nw_terrain_tris(struct nuvec_s at, float *out, int max);
 
 #define CJ_MAX_BONES 64
 #define CJ_MAX_VERTS 6000
@@ -36,6 +46,8 @@ extern s32 HitCreatures(struct obj_s *obj, s32 destroy, s32 type);
 #define CJ_PAD_R1 0x08u
 #define CJ_PAD_CROSS 0x40u
 #define CJ_PAD_SQUARE 0x80u
+#define CJ_TRIS 3000
+#define CJ_RELOAD_FRAMES 30 /* the ground is sent again this often (platforms, broken crates) */
 
 /* cj2nwm.py's CLIPS, in its order. */
 enum { CJ_IDLE, CJ_WALK, CJ_RUN, CJ_SPRINT, CJ_LAUNCH, CJ_GLIDE, CJ_LAND, CJ_FALL, CJ_PUNCH1, CJ_PUNCH2,
@@ -65,6 +77,11 @@ static struct {
     Uint64 last_ns;
     float from[CJ_MAX_BONES][4], now[CJ_MAX_BONES][4], root_pos[2][3], from_root[2][3];
     struct nuvec_s skin[CJ_MAX_VERTS], normal[CJ_MAX_VERTS];
+
+    /* the engine */
+    bool placed;
+    int reload;
+    struct nuvec_s anchor, loaded_at; /* anchor: where in the level the engine's zero is (feet) */
 } cj;
 
 /* --- cj.bin ----------------------------------------------------------------------------------- */
@@ -356,11 +373,88 @@ static void cj_punch(bool running, bool low)
     cj.attack = SDL_min(cj.clip[anim].seconds, 0.55f);
     cj.hit_at = cj.attack * 0.6f; /* the fist is out after the first part */
 }
-int sacj_live(float stick_x, float stick_y, int jump, int sprint, int attack, int anchor, float moved[3]);
+
+/* The level round `feet`, handed to the engine in metres from the anchor. */
+static void cj_ground(struct nuvec_s feet, float per_metre)
+{
+    static float tris[CJ_TRIS * 9];
+    int count = nw_terrain_tris(feet, tris, CJ_TRIS);
+    for (int i = 0; i < count * 3; i++) {
+        tris[i * 3] = (tris[i * 3] - cj.anchor.x) / per_metre;
+        tris[i * 3 + 1] = (tris[i * 3 + 1] - cj.anchor.y) / per_metre;
+        tris[i * 3 + 2] = (tris[i * 3 + 2] - cj.anchor.z) / per_metre;
+    }
+    sacj_live_ground(tris, count);
+    cj.loaded_at = feet;
+    cj.reload = CJ_RELOAD_FRAMES;
+}
+
+/* Let the engine move him. Returns true if it did; *rising says he is going up. */
+static bool cj_engine(struct creature_s *c, u16 hold, float per_metre, bool *rising)
+{
+    if (!sacj_live_ready()) {
+        cj.placed = false;
+        return false; /* still starting: retail moves him */
+    }
+    float bottom = c->obj.bot * c->obj.SCALE;
+    struct nuvec_s feet = { c->obj.pos.x, c->obj.pos.y + bottom, c->obj.pos.z };
+    if (cj.placed) {
+        /* Retail moved the player somewhere else (restart, warp), or he is far from the engine's zero. */
+        float px = c->obj.pos.x - cj.last_pos.x, py = c->obj.pos.y - cj.last_pos.y, pz = c->obj.pos.z - cj.last_pos.z;
+        float fx = feet.x - cj.anchor.x, fz = feet.z - cj.anchor.z;
+        if (px * px + py * py + pz * pz > 4.0f || (fx * fx + fz * fz) / (per_metre * per_metre) > 150.0f * 150.0f) {
+            cj.placed = false;
+        }
+    }
+    if (!cj.placed) {
+        cj.anchor = feet;
+        cj_ground(feet, per_metre);
+        sacj_live_place();
+        cj.placed = true;
+        return false;
+    }
+    float mx = feet.x - cj.loaded_at.x, my = feet.y - cj.loaded_at.y, mz = feet.z - cj.loaded_at.z;
+    if (--cj.reload <= 0 || mx * mx + my * my + mz * mz > 1.0f) {
+        cj_ground(feet, per_metre);
+    }
+
+    /* the stick, turned by the camera as retail's own walk does */
+    struct nuvec_s stick = { c->obj.pad_dx, 0.0f, c->obj.pad_dz };
+    NuVecRotateY(&stick, &stick, GameCam[0].yrot);
+    float len = sqrtf(stick.x * stick.x + stick.z * stick.z);
+    float sx = 0.0f, sz = 0.0f;
+    if (c->obj.pad_speed > 0.0f && len > 0.001f && !c->freeze) {
+        sx = stick.x / len;
+        sz = stick.z / len;
+    }
+    float out[6];
+    int state = sacj_live_step(sx, sz, (hold & CJ_PAD_CROSS) != 0, (hold & CJ_PAD_R1) != 0,
+                               (hold & CJ_PAD_SQUARE) != 0, out);
+    if (!state) {
+        return false;
+    }
+    c->obj.pos.x = cj.anchor.x + out[0] * per_metre;
+    c->obj.pos.y = cj.anchor.y + out[1] * per_metre - bottom;
+    c->obj.pos.z = cj.anchor.z + out[2] * per_metre;
+    c->obj.mom = (struct nuvec_s){ 0.0f, 0.0f, 0.0f };
+    c->obj.ground = state == 1;
+    if (out[3] * out[3] + out[5] * out[5] > 0.25f) {
+        c->obj.hdg = (u16)(s32)(atan2f(out[3], out[5]) * 10430.378f);
+    }
+    *rising = state == 2 && out[4] > 1.0f;
+    cj.last_pos = c->obj.pos;
+    if (cj.anchor.y - (c->obj.pos.y + bottom) > 15.0f) { /* fell out of the level */
+        KillPlayer(&c->obj, 1);
+        cj.placed = false;
+    }
+    return true;
+}
+
 void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
 {
     if (!nw_cj_active(c)) {
         cj.last_ns = 0;
+        cj.placed = false;
         return;
     }
     Uint64 now = SDL_GetTicksNS();
@@ -373,42 +467,34 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
         cj.attack = cj.air = cj.land = cj.idle = cj.speed = 0.0f;
         cj.combo = 0;
         cj.queued = cj.square = false;
+        cj.placed = false;
     }
     if (Cursor.menu != -1 && Cursor.menu != 0x1F && Cursor.menu != 0x21 && Cursor.menu != 0x10 && !fresh) {
+        float out[6];
+        if (cj.placed) sacj_live_step(0.0f, 0.0f, 0, 0, 0, out); /* let go of the stick */
         return; /* a menu holds the game still */
     }
     float height = (c->obj.top - c->obj.bot) * c->obj.SCALE * CJ_HEIGHT;
     float per_metre = height > 0.01f ? height / cj.height : 1.0f;
-    float dx = c->obj.pos.x - cj.last_pos.x, dz = c->obj.pos.z - cj.last_pos.z;
+    u16 hold = pad && !c->freeze ? pad->paddata : 0;
+
+    struct nuvec_s before = cj.last_pos;
+    bool rising = false;
+    bool engine = cj_engine(c, hold, per_metre, &rising);
+
+    float dx = c->obj.pos.x - before.x, dz = c->obj.pos.z - before.z;
     cj.last_pos = c->obj.pos;
     if (dt > 0.0f && dx * dx + dz * dz < 1.0f) { /* a warp is not running */
         float v = sqrtf(dx * dx + dz * dz) / dt / per_metre; /* in his own metres a second */
         cj.speed += (v - cj.speed) * SDL_min(dt * 12.0f, 1.0f);
     }
 
-    u16 hold = pad && !c->freeze ? pad->paddata : 0;
-       static struct nuvec_s anchor;
-    float moved[3];
-    float sx = c->obj.pad_speed > 0.0f ? c->obj.pad_dx : 0.0f;
-    float sy = c->obj.pad_speed > 0.0f ? -c->obj.pad_dz : 0.0f;
-    float len = sqrtf(sx * sx + sy * sy);
-    if (len > 1.0f) sx /= len, sy /= len;
-    int state = sacj_live(sx, sy, (hold & CJ_PAD_CROSS) != 0, (hold & CJ_PAD_R1) != 0,
-                          (hold & CJ_PAD_SQUARE) != 0, fresh, moved);
-    if (state == 2) anchor = c->obj.pos;
-    if (state) { /* the GTA engine decides where he is */
-        c->obj.pos.x = anchor.x + moved[0] * per_metre;
-        c->obj.pos.y = anchor.y + moved[1] * per_metre;
-        c->obj.pos.z = anchor.z + moved[2] * per_metre;
-        c->obj.mom = (struct nuvec_s){ 0.0f, 0.0f, 0.0f };
-        c->obj.ground = 1;
-        cj.last_pos = c->obj.pos;
-    }
     bool square = (hold & CJ_PAD_SQUARE) != 0 && !(hold & CJ_PAD_CROSS); /* cross + square is the plane's */
     bool pressed = square && !cj.square;
     cj.square = square;
     bool ground = c->obj.ground != 0;
     bool moving = c->obj.pad_speed > 0.0f && cj.speed > 0.3f;
+    bool jumping = engine ? rising : c->jump != 0;
 
     if (pressed) {
         if (cj.attack > 0.0f) {
@@ -445,9 +531,9 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
     } else if (c->slide != 0) {
         cj_play(CJ_ROLL);
         loop = false;
-    } else if (!ground && (c->jump != 0 || cj.air > 0.15f)) {
+    } else if (!ground && (jumping || cj.air > 0.15f)) {
         cj.combo = 0;
-        if (c->jump != 0 && cj.air < cj.clip[CJ_LAUNCH].seconds) {
+        if (jumping && cj.air < cj.clip[CJ_LAUNCH].seconds) {
             cj_play(CJ_LAUNCH);
             loop = false;
         } else {
