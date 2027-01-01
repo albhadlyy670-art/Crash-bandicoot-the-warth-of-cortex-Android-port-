@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..978e22e
+index 0000000..4449113
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,294 @@
+@@ -0,0 +1,347 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -150,6 +150,57 @@ index 0000000..978e22e
 +
 +extern "C" void sacj_shutdown(void) {}  // not written yet
 +
++// The first of Crash's triangles that the line from a to b runs into
++bool WallHit(const CVector &a, const CVector &b, CVector &where)
++{
++    CColPoint point;
++    CEntity *hit = NULL;
++    if (!CWorld::ProcessLineOfSight(a, b, point, hit, true, false, false, false, false, false, false, false))
++        return false;
++    where = point.m_vecPosition;
++    return true;
++}
++
++// GTA's body collision lets CJ squeeze through some of Crash's thin walls. Keep him on the side
++// he came from, and a body's width from any wall. Heights are above the steps he can walk up.
++void HoldAtWalls(CPlayerPed *cj, const CVector &before)
++{
++    const float RADIUS = 0.36f;
++    static const float height[2] = {-0.4f, 0.3f};
++    CVector at = cj->GetPosition();
++    CVector where;
++
++    float mx = at.x - before.x, my = at.y - before.y;
++    float moved = sqrtf(mx * mx + my * my);
++    if (moved > 0.001f && moved < 2.0f) {  // further than that is a teleport
++        for (int h = 0; h < 2; h++) {
++            CVector from(before.x, before.y, at.z + height[h]);
++            CVector to(at.x, at.y, at.z + height[h]);
++            if (WallHit(from, to, where)) {
++                at.x = where.x - mx / moved * RADIUS;
++                at.y = where.y - my / moved * RADIUS;
++                break;
++            }
++        }
++    }
++    for (int i = 0; i < 8; i++) {
++        float angle = i * 0.785398f;
++        float dx = cosf(angle), dy = sinf(angle);
++        for (int h = 0; h < 2; h++) {
++            CVector from(at.x, at.y, at.z + height[h]);
++            CVector to(at.x + dx * RADIUS, at.y + dy * RADIUS, from.z);
++            if (!WallHit(from, to, where))
++                continue;
++            float gap = sqrtf((where.x - at.x) * (where.x - at.x) + (where.y - at.y) * (where.y - at.y));
++            if (gap < RADIUS) {
++                at.x -= dx * (RADIUS - gap);
++                at.y -= dy * (RADIUS - gap);
++            }
++        }
++    }
++    cj->SetPosition(at);
++}
++
 +extern "C" void sacj_set_collision(const SacjTri *tris, int count)
 +{
 +    if (!booted)
@@ -272,8 +323,10 @@ index 0000000..978e22e
 +    // GTA freezes a ped while its map's collision is unloaded: there is no map here
 +    cj->m_nFlags.bIsStaticWaitingForCollision = false;
 +
++    CVector before = cj->GetPosition();
 +    CTimer::Update();
 +    CGame::Process();
++    HoldAtWalls(cj, before);
 +
 +    static unsigned frame;
 +    if (frame++ % 30 == 0) {
