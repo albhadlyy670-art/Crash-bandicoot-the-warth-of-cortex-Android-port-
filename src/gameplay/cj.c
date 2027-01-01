@@ -33,6 +33,7 @@ int sacj_live_ready(void);
 void sacj_live_ground(const float *xyz, int count);
 void sacj_live_place(void);
 int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, float out[6]);
+int sacj_live_pose(float *quats, int max_bones, float extra[7]);
 /* the addition at the end of mario.c */
 int nw_terrain_tris(struct nuvec_s at, float *out, int max);
 
@@ -81,6 +82,7 @@ static struct {
     /* the engine */
     bool placed;
     int reload;
+    int conj; /* how the engine's rotations read against cj.bin's: 0 not yet known, 1 as is, -1 mirrored */
     struct nuvec_s anchor, loaded_at; /* anchor: where in the level the engine's zero is (feet) */
 } cj;
 
@@ -450,6 +452,36 @@ static bool cj_engine(struct creature_s *c, u16 hold, float per_metre, bool *ris
     return true;
 }
 
+/* The pose GTA's own animation system has him in now, in place of the clips above. */
+static bool cj_live_pose(struct creature_s *c)
+{
+    static float q[CJ_MAX_BONES * 4];
+    float extra[7];
+    if (sacj_live_pose(q, CJ_MAX_BONES, extra) != (int)cj.nbones) {
+        return false;
+    }
+    if (!cj.conj) { /* both are CJ's own data: take the reading that is nearest his idle */
+        float same = 0.0f, mirrored = 0.0f;
+        for (uint32_t b = 0; b < cj.nbones; b++) {
+            const float *a = cj.clip[CJ_IDLE].quat + b * 4, *g = q + b * 4;
+            same += fabsf(a[0] * g[0] + a[1] * g[1] + a[2] * g[2] + a[3] * g[3]);
+            mirrored += fabsf(-a[0] * g[0] - a[1] * g[1] - a[2] * g[2] + a[3] * g[3]);
+        }
+        cj.conj = same >= mirrored ? 1 : -1;
+        nw_log_warn(NW_LOG_APP, "cj: live pose, as is %.1f, mirrored %.1f of %u", same, mirrored, cj.nbones);
+    }
+    for (uint32_t b = 0; b < cj.nbones; b++) {
+        cj.now[b][0] = q[b * 4] * (float)cj.conj;
+        cj.now[b][1] = q[b * 4 + 1] * (float)cj.conj;
+        cj.now[b][2] = q[b * 4 + 2] * (float)cj.conj;
+        cj.now[b][3] = q[b * 4 + 3];
+    }
+    memcpy(cj.root_pos, extra, sizeof(cj.root_pos));
+    cj.root_pos[0][0] = cj.root_pos[0][1] = 0.0f; /* the engine already moves him: keep the root over his feet */
+    c->obj.hdg = (u16)(s32)(-extra[6] * 10430.378f);
+    return true;
+}
+
 void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
 {
     if (!nw_cj_active(c)) {
@@ -573,6 +605,9 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
     if (cj.blend > 0.0f) cj.blend = SDL_max(cj.blend - dt, 0.0f);
     if (fresh) cj.blend = 0.0f; /* no pose yet to blend from */
     cj_pose(loop);
+    if (engine) {
+        cj_live_pose(c);
+    }
 }
 
 /* --- drawing ---------------------------------------------------------------------------------- */
