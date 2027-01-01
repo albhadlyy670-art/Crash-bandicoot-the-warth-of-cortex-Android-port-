@@ -32,7 +32,7 @@ extern s32 KillPlayer(struct obj_s *obj, s32 anim);
 int sacj_live_ready(void);
 void sacj_live_ground(const float *xyz, int count);
 void sacj_live_place(void);
-int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, float out[6]);
+int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, int aim, int next, float out[6]);
 int sacj_live_pose(float *quats, int max_bones, float extra[7]);
 /* the addition at the end of mario.c */
 int nw_terrain_tris(struct nuvec_s at, float *out, int max);
@@ -44,7 +44,9 @@ int nw_terrain_tris(struct nuvec_s at, float *out, int max);
 #define CJ_HEIGHT 1.35f   /* against Crash's own box */
 #define CJ_REACH 0.45f    /* a punch: this far ahead of him, and this wide (Crash units) */
 #define CJ_BLEND 0.15f    /* seconds from one animation into the next */
-#define CJ_PAD_R1 0x08u
+#define CJ_PAD_R2 0x02u     /* next weapon */
+#define CJ_PAD_L1 0x04u     /* sprint */
+#define CJ_PAD_R1 0x08u     /* aim */
 #define CJ_PAD_CROSS 0x40u
 #define CJ_PAD_SQUARE 0x80u
 #define CJ_TRIS 3000
@@ -339,12 +341,13 @@ struct nupad_s *nw_cj_pad(struct creature_s *c, struct nupad_s *pad)
         sprinting = false;
         return pad;
     }
-    sprinting = (pad->paddata & CJ_PAD_R1) != 0 && !c->crawl && !c->slide;
+    sprinting = (pad->paddata & CJ_PAD_L1) != 0 && !c->crawl && !c->slide;
     c->sprint = sprinting; /* retail then walks him at its SPRINTSPEED, through its own collision */
     mine = *pad;
-    mine.paddata &= ~(CJ_PAD_SQUARE | CJ_PAD_R1);
-    mine.oldpaddata &= ~(CJ_PAD_SQUARE | CJ_PAD_R1);
-    mine.paddata_db &= ~(CJ_PAD_SQUARE | CJ_PAD_R1);
+    const unsigned ours = CJ_PAD_SQUARE | CJ_PAD_R1 | CJ_PAD_L1 | CJ_PAD_R2; /* retail doesn't see these */
+    mine.paddata &= ~ours;
+    mine.oldpaddata &= ~ours;
+    mine.paddata_db &= ~ours;
     return &mine;
 }
 
@@ -430,8 +433,9 @@ static bool cj_engine(struct creature_s *c, u16 hold, float per_metre, bool *ris
         sz = stick.z / len;
     }
     float out[6];
-    int state = sacj_live_step(sx, sz, (hold & CJ_PAD_CROSS) != 0, (hold & CJ_PAD_R1) != 0,
-                               (hold & CJ_PAD_SQUARE) != 0, out);
+    int state = sacj_live_step(sx, sz, (hold & CJ_PAD_CROSS) != 0, (hold & CJ_PAD_L1) != 0,
+                               (hold & CJ_PAD_SQUARE) != 0, (hold & CJ_PAD_R1) != 0,
+                               (hold & CJ_PAD_R2) != 0, out);
     if (!state) {
         return false;
     }
@@ -503,7 +507,7 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
     }
     if (Cursor.menu != -1 && Cursor.menu != 0x1F && Cursor.menu != 0x21 && Cursor.menu != 0x10 && !fresh) {
         float out[6];
-        if (cj.placed) sacj_live_step(0.0f, 0.0f, 0, 0, 0, out); /* let go of the stick */
+        if (cj.placed) sacj_live_step(0.0f, 0.0f, 0, 0, 0, 0, 0, out); /* let go of the stick */
         return; /* a menu holds the game still */
     }
     float height = (c->obj.top - c->obj.bot) * c->obj.SCALE * CJ_HEIGHT;
