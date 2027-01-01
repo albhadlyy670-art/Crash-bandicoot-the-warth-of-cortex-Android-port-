@@ -187,6 +187,30 @@ static bool cj_parse(const uint8_t *p, size_t size)
     return at == size;
 }
 
+/* cj2nwm.py gives the whole vest mesh the vest's picture, but its bare arms belong to the skin's,
+   one cell to the right in the atlas: they came out black. Move the vertices that only lie on black. */
+static void cj_fix_arms(void)
+{
+    static uint8_t on_black[CJ_MAX_VERTS], on_cloth[CJ_MAX_VERTS];
+    CjVertex *verts = (CjVertex *)cj.verts; /* in our own copy of the file */
+    memset(on_black, 0, sizeof(on_black));
+    memset(on_cloth, 0, sizeof(on_cloth));
+    for (uint32_t i = 0; i + 2 < cj.nindices; i += 3) {
+        float u = 0.0f, v = 0.0f;
+        for (int k = 0; k < 3; k++) {
+            u += verts[cj.index[i + k]].uv[0] / 3.0f;
+            v += verts[cj.index[i + k]].uv[1] / 3.0f;
+        }
+        if (u >= 0.5f || v >= 0.5f) continue; /* not in the vest's cell */
+        const uint8_t *t = cj.tex + ((size_t)(v * cj.atlas) * cj.atlas + (size_t)(u * cj.atlas)) * 4;
+        bool black = t[1] + t[2] + t[3] < 40; /* texels are a, b, g, r */
+        for (int k = 0; k < 3; k++) (black ? on_black : on_cloth)[cj.index[i + k]] = 1;
+    }
+    for (uint32_t n = 0; n < cj.nverts; n++) {
+        if (on_black[n] && !on_cloth[n]) verts[n].uv[0] += 0.5f;
+    }
+}
+
 static bool cj_load(void)
 {
     if (cj.file) return true;
@@ -203,6 +227,7 @@ static bool cj_load(void)
         return false;
     }
     cj.file = p;
+    cj_fix_arms();
     return true;
 }
 
