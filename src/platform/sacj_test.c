@@ -26,6 +26,8 @@ typedef struct {
 typedef struct { SacjVec v[3]; int surface; } SacjTri;
 typedef void (*SpawnFn)(SacjVec, float);
 typedef void (*GroundFn)(const SacjTri *, int);
+typedef int (*PoseFn)(float *, int, float *);
+#define MAX_BONES 64
 typedef void (*TickFn)(const SacjInput *, float, SacjState *);
 
 #define MAX_TRIS 3000
@@ -37,6 +39,8 @@ static int pending_count = -1;          /* -1: no new ground */
 static int place_wanted, placed;
 static SacjState state;                 /* from the engine */
 static int running, started;
+static float pose_quat[MAX_BONES * 4], pose_extra[7];
+static int pose_bones;
 
 static void *engine_run(void *unused)
 {
@@ -45,6 +49,7 @@ static void *engine_run(void *unused)
     SpawnFn spawn;
     TickFn tick;
     GroundFn ground;
+    PoseFn pose;
     void *lib;
     int fd, have_cj = 0;
 
@@ -62,6 +67,7 @@ static void *engine_run(void *unused)
     spawn = lib ? (SpawnFn)dlsym(lib, "sacj_spawn") : NULL;
     tick = lib ? (TickFn)dlsym(lib, "sacj_tick") : NULL;
     ground = lib ? (GroundFn)dlsym(lib, "sacj_set_collision") : NULL;
+    pose = lib ? (PoseFn)dlsym(lib, "sacj_get_pose") : NULL; /* NULL: an older library */
     if (!init || !spawn || !tick || !ground) {
         fprintf(stderr, "sacj live: cannot load: %s\n", dlerror());
         return NULL;
@@ -100,9 +106,17 @@ static void *engine_run(void *unused)
             have_cj = 1;
         }
         if (have_cj) {
+            float quat[MAX_BONES * 4], extra[7];
+            int bones;
             tick(&in, 1.0f / 60.0f, &out);
+            bones = pose ? pose(quat, MAX_BONES, extra) : 0;
             pthread_mutex_lock(&lock);
             state = out;
+            pose_bones = bones;
+            if (bones) {
+                memcpy(pose_quat, quat, (size_t)bones * 4 * sizeof quat[0]);
+                memcpy(pose_extra, extra, sizeof extra);
+            }
             if (place)
                 placed = !place_wanted;
             pthread_mutex_unlock(&lock);
@@ -177,4 +191,18 @@ int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attac
     }
     pthread_mutex_unlock(&lock);
     return result;
+}
+
+/* CJ's live pose (see sacj.h). Returns the number of bones, 0 if there is none. */
+int sacj_live_pose(float *quats, int max_bones, float extra[7])
+{
+    int bones;
+    pthread_mutex_lock(&lock);
+    bones = placed && pose_bones <= max_bones ? pose_bones : 0;
+    if (bones) {
+        memcpy(quats, pose_quat, (size_t)bones * 4 * sizeof quats[0]);
+        memcpy(extra, pose_extra, sizeof pose_extra);
+    }
+    pthread_mutex_unlock(&lock);
+    return bones;
 }
