@@ -1,27 +1,56 @@
-38:> Task :app:processDebugResources FAILED
-39-> Task :app:desugarDebugFileDependencies
-40-
-41-> Task :app:configureCMakeRelWithDebInfo[arm64-v8a]
-42-C/C++: CMake Deprecation Warning at /usr/local/lib/android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake:35 (cmake_minimum_required):
-43-C/C++:   Compatibility with CMake < 3.10 will be removed from a future version of
+433:C/C++: ld.lld: error: undefined symbol: sacj_live
+434-C/C++: >>> referenced by cj.c:396 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/cj.c:396)
+435-C/C++: >>>               cj.c.o:(nw_cj_move) in archive libnuworld_game.a
+436:C/C++: clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+437-C/C++: ninja: build stopped: subcommand failed.
+438-
+439:> Task :app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld] FAILED
+440-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/__run_3-1798783085986.json
+441-
+442-FAILURE: Build failed with an exception.
+443-
+444:* What went wrong:
+445-Execution failed for task ':app:buildCMakeRelWithDebInfo[arm64-v8a][crashwoc-nuworld]'.
+446-> com.android.ide.common.process.ProcessException: ninja: Entering directory `/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/.cxx/RelWithDebInfo/3c233b5p/arm64-v8a'
+447-  [0/2] Re-checking globbed directories...
+448-  [1/462] Building CXX object CMakeFiles/nuworld_imgui.dir/_deps/imgui-src/backends/imgui_impl_opengl3.cpp.o
+449-  [2/462] Building C object CMakeFiles/nuworld_vfs.dir/src/platform/paths.c.o
 --
-145:* What went wrong:
-146-Execution failed for task ':app:processDebugResources'.
-147-> A failure occurred while executing com.android.build.gradle.internal.res.LinkApplicationAndroidResourcesTask$TaskAction
-148-   > Android resource linking failed
-149:     ERROR: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/src/main/AndroidManifest.xml:18:13-89: AAPT: error: unexpected element <uses-permission> found in <manifest><application>.
-150-         
-151-
-152-* Try:
-153-> Run with --info or --debug option to get more log output.
-154-> Run with --scan to get full insights.
+1203:  FAILED: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so 
+1204-  : && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security   -O2 -g -DNDEBUG  -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Xlinker --dependency-file=CMakeFiles/crashwoc-nuworld.dir/link.d -shared -Wl,-soname,libmain.so -o /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/sacj_test.c.o CMakeFiles/crashwoc-nuworld.dir/src/main.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/droptarget.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/gpu.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/log.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/platform.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/gl.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/vu.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/debug.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/help.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/ui.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/wizard.cpp.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_beta_menu_png.c.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_icon_png.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/cheatpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/controlpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/multiplayer.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/profiles.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveexport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveimport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/video.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/backend.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/view.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/input.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/previewsync.c.o CMakeFiles/crashwoc-nuworld.dir/gen/previews_manifest.c.o  libnuworld_frontend.a  libnuworld_gfx.a  libnuworld_imgui.a  libnuworld_port.a  libnuworld_fonts.a  -Xlinker --push-state -Xlinker --whole-archive  libnuworld_game.a  -Xlinker --pop-state  -lGLESv3  -ldl  libnuworld_gfx.a  libnuworld_save.a  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libsm64.so  libnuworld_data.a  libnuworld_port.a  libnuworld_audio.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -latomic -lm && :
+1205:  ld.lld: error: undefined symbol: sacj_live
+1206-  >>> referenced by cj.c:396 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/cj.c:396)
+1207-  >>>               cj.c.o:(nw_cj_move) in archive libnuworld_game.a
+1208:  clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+1209-  ninja: build stopped: subcommand failed.
+1210-  
+1211-  C++ build system [build] failed while executing:
+1212-      /usr/local/lib/android/sdk/cmake/3.31.5/bin/ninja \
+1213-        -C \
 --
-315:ERROR: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/src/main/AndroidManifest.xml:18:13-89: AAPT: error: unexpected element <uses-permission> found in <manifest><application>.
-316-    
-317-	at com.android.builder.internal.aapt.v2.Aapt2Exception$Companion.create(Aapt2Exception.kt:45)
-318-	at com.android.builder.internal.aapt.v2.Aapt2Exception$Companion.create$default(Aapt2Exception.kt:33)
-319-	at com.android.build.gradle.internal.res.Aapt2ErrorUtils.rewriteException(Aapt2ErrorUtils.kt:262)
-320-	at com.android.build.gradle.internal.res.Aapt2ErrorUtils.rewriteLinkException(Aapt2ErrorUtils.kt:133)
+2013:FAILED: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so 
+2014-: && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security   -O2 -g -DNDEBUG  -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Xlinker --dependency-file=CMakeFiles/crashwoc-nuworld.dir/link.d -shared -Wl,-soname,libmain.so -o /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/sacj_test.c.o CMakeFiles/crashwoc-nuworld.dir/src/main.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/droptarget.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/gpu.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/log.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/platform.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/gl.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/vu.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/debug.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/help.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/ui.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/wizard.cpp.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_beta_menu_png.c.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_icon_png.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/cheatpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/controlpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/multiplayer.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/profiles.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveexport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveimport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/video.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/backend.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/view.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/input.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/previewsync.c.o CMakeFiles/crashwoc-nuworld.dir/gen/previews_manifest.c.o  libnuworld_frontend.a  libnuworld_gfx.a  libnuworld_imgui.a  libnuworld_port.a  libnuworld_fonts.a  -Xlinker --push-state -Xlinker --whole-archive  libnuworld_game.a  -Xlinker --pop-state  -lGLESv3  -ldl  libnuworld_gfx.a  libnuworld_save.a  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libsm64.so  libnuworld_data.a  libnuworld_port.a  libnuworld_audio.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -latomic -lm && :
+2015:ld.lld: error: undefined symbol: sacj_live
+2016->>> referenced by cj.c:396 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/cj.c:396)
+2017->>>               cj.c.o:(nw_cj_move) in archive libnuworld_game.a
+2018:clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2019-ninja: build stopped: subcommand failed.
+2020-
+2021-C++ build system [build] failed while executing:
+2022-    /usr/local/lib/android/sdk/cmake/3.31.5/bin/ninja \
+2023-      -C \
 --
-355:BUILD FAILED in 46s
-356-22 actionable tasks: 22 executed
+2903:FAILED: /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so 
+2904-: && /usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=aarch64-none-linux-android28 --sysroot=/usr/local/lib/android/sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/sysroot -fPIC -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wno-error=format-security   -O2 -g -DNDEBUG  -Wl,--build-id=sha1 -Wl,--no-rosegment -Wl,--no-undefined-version -Wl,--fatal-warnings -Wl,--no-undefined -Qunused-arguments  -Wl,--gc-sections   -Xlinker --dependency-file=CMakeFiles/crashwoc-nuworld.dir/link.d -shared -Wl,-soname,libmain.so -o /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libmain.so CMakeFiles/crashwoc-nuworld.dir/src/platform/touch.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/sacj_test.c.o CMakeFiles/crashwoc-nuworld.dir/src/main.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/audio.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/crash.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/display.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/droptarget.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/gpu.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/log.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/platform.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/gl.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/vu.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/debug.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/help.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/ui.cpp.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/wizard.cpp.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_beta_menu_png.c.o CMakeFiles/crashwoc-nuworld.dir/gen/nw_icon_png.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/cheatpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/controlpanel.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/multiplayer.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/profiles.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveexport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/saveimport.c.o CMakeFiles/crashwoc-nuworld.dir/src/frontend/video.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/backend.c.o CMakeFiles/crashwoc-nuworld.dir/src/gfx/view.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/input.c.o CMakeFiles/crashwoc-nuworld.dir/src/platform/previewsync.c.o CMakeFiles/crashwoc-nuworld.dir/gen/previews_manifest.c.o  libnuworld_frontend.a  libnuworld_gfx.a  libnuworld_imgui.a  libnuworld_port.a  libnuworld_fonts.a  -Xlinker --push-state -Xlinker --whole-archive  libnuworld_game.a  -Xlinker --pop-state  -lGLESv3  -ldl  libnuworld_gfx.a  libnuworld_save.a  /home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/android/app/build/intermediates/cxx/RelWithDebInfo/3c233b5p/obj/arm64-v8a/libsm64.so  libnuworld_data.a  libnuworld_port.a  libnuworld_audio.a  libnuworld_vfs.a  /home/runner/.gradle/caches/8.9/transforms/958fbe0cb0223f961398db8700b488df/transformed/SDL3-3.4.16/prefab/modules/SDL3-shared/libs/android.arm64-v8a/libSDL3.so  -latomic -lm && :
+2905:ld.lld: error: undefined symbol: sacj_live
+2906->>> referenced by cj.c:396 (/home/runner/work/Crash-bandicoot-the-warth-of-cortex-Android-port-/Crash-bandicoot-the-warth-of-cortex-Android-port-/src/gameplay/cj.c:396)
+2907->>>               cj.c.o:(nw_cj_move) in archive libnuworld_game.a
+2908:clang++: error: linker command failed with exit code 1 (use -v to see invocation)
+2909-ninja: build stopped: subcommand failed.
+2910-
+2911-C++ build system [build] failed while executing:
+2912-    /usr/local/lib/android/sdk/cmake/3.31.5/bin/ninja \
+2913-      -C \
+--
+2945:BUILD FAILED in 1m 54s
+2946-27 actionable tasks: 27 executed
