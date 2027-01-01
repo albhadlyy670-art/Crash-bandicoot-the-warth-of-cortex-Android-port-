@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..4449113
+index 0000000..089d420
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,380 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -56,6 +56,9 @@ index 0000000..4449113
 +#include "Collision/ColModel.h"
 +#include "Collision/ColTriangle.h"
 +#include "Core/World.h"
++#include "Animation/AnimBlendClumpData.h"
++#include "Animation/RpAnimBlend.h"
++#include "RwStuff/handy.h"
 +#include "Collision/ColPoint.h"
 +#include "ModelInfo/AtomicModelInfo.h"
 +#include "ModelInfo/ModelInfo.h"
@@ -369,16 +372,46 @@ index 0000000..4449113
 +    }
 +}
 +
++extern "C" int sacj_get_pose(float *quats, int max_bones, float extra[7])
++{
++    CPlayerPed *cj = booted ? FindPlayerPed() : NULL;
++    if (!cj || !cj->GetRwObject())
++        return 0;
++    RpClump *clump = (RpClump *)cj->GetRwObject();
++    RpHAnimHierarchy *bones = GetAnimHierarchyFromSkinClump(clump);
++    if (!bones || bones->numNodes > max_bones)
++        return 0;
++    // off screen the engine only moves the character: make it work out the bones too
++    RpAnimBlendClumpUpdateAnimations(clump, 0.0f, true);
++    for (int i = 0; i < bones->numNodes; i++) {
++        AnimBlendFrameData *f = RpAnimBlendClumpFindBone(clump, bones->pNodeInfo[i].nodeID);
++        if (!f || !f->pStdKeyFrame)
++            return 0;
++        const RtQuat &q = f->pStdKeyFrame->q;
++        quats[i * 4] = q.imag.x;
++        quats[i * 4 + 1] = q.imag.y;
++        quats[i * 4 + 2] = q.imag.z;
++        quats[i * 4 + 3] = q.real;
++        if (i < 2) {
++            extra[i * 3] = f->pStdKeyFrame->t.x;
++            extra[i * 3 + 1] = f->pStdKeyFrame->t.y;
++            extra[i * 3 + 2] = f->pStdKeyFrame->t.z;
++        }
++    }
++    extra[6] = cj->GetHeading();
++    return bones->numNodes;
++}
++
 +extern "C" void sacj_give_weapon(int, int) {}      // not written yet
 +extern "C" int sacj_mesh_count(void) { return 0; }  // not written yet
 +extern "C" int sacj_get_mesh(int, SacjMesh *) { return 0; }
 +extern "C" int sacj_poll_hit(SacjHit *) { return 0; }
 diff --git a/port/sacj/sacj.h b/port/sacj/sacj.h
 new file mode 100644
-index 0000000..34ee66b
+index 0000000..6de9ac6
 --- /dev/null
 +++ b/port/sacj/sacj.h
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,75 @@
 +/* sacj.h: draft interface between the Crash WoC port and a CJ-only build of
 + * sa_modern (libsacj.so). Declarations only; nothing here is implemented yet.
 + *
@@ -443,6 +476,9 @@ index 0000000..34ee66b
 +void sacj_give_weapon(int weapon, int ammo);
 +
 +/* Valid until the next sacj_tick. */
++/* CJ's live bones: 4 numbers each (x, y, z, w) in skeleton order. extra: root bone position,
++ * second bone position, heading. Returns the number of bones, 0 if there is no pose. */
++int  sacj_get_pose(float *quats, int max_bones, float extra[7]);
 +int  sacj_mesh_count(void);                 /* body parts and held weapon */
 +int  sacj_get_mesh(int i, SacjMesh *out);
 +int  sacj_poll_hit(SacjHit *out);           /* 1 while hits remain */
