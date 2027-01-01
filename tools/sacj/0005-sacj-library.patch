@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..244d553
+index 0000000..978e22e
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,262 @@
+@@ -0,0 +1,294 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -56,6 +56,7 @@ index 0000000..244d553
 +#include "Collision/ColModel.h"
 +#include "Collision/ColTriangle.h"
 +#include "Core/World.h"
++#include "Collision/ColPoint.h"
 +#include "ModelInfo/AtomicModelInfo.h"
 +#include "ModelInfo/ModelInfo.h"
 +
@@ -182,7 +183,7 @@ index 0000000..244d553
 +    col->AllocateData(0, 0, 0, count * 3, count, false);
 +    CCollisionData *data = col->GetCollisionData();
 +    data->m_pTrianglePlaneArray = NULL;
-+    int used = 0;
++    int used = 0, walls = 0;
 +    for (int t = 0; t < count; t++) {
 +        CVector v[3];
 +        bool fits = true;
@@ -205,8 +206,14 @@ index 0000000..244d553
 +        // GTA's normal is cross(v3 - v1, v2 - v1): swap two corners so it points outward
 +        data->m_pTriangleArray[used].Set(used * 3, used * 3 + 2, used * 3 + 1, (uint8)tris[t].surface,
 +                                         COL_LIGHTING_DEFAULT);
++        // how steep: a wall's normal is nearly level
++        CVector n = CrossProduct(v[1] - v[0], v[2] - v[0]);
++        n.Normalise();
++        if (n.z > -0.5f && n.z < 0.5f)
++            walls++;
 +        used++;
 +    }
++    col->m_hasCollisionVolumes = true;
 +    data->m_nNoOfTriangles = used;
 +
 +    CVector half((hi.x - lo.x) * 0.5f + 1.0f, (hi.y - lo.y) * 0.5f + 1.0f, (hi.z - lo.z) * 0.5f + 1.0f);
@@ -221,6 +228,8 @@ index 0000000..244d553
 +    ground->SetPosition(centre);
 +    ground->SetUsesCollision(true);
 +    CWorld::Add(ground);
++    fprintf(stderr, "sacj ground: %d triangles, %d walls, size %.1f x %.1f x %.1f m, centre %.1f %.1f %.1f\n",
++            used, walls, hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, centre.x, centre.y, centre.z - ORIGIN_Z);
 +}
 +
 +extern "C" void sacj_spawn(SacjVec pos, float)
@@ -282,6 +291,29 @@ index 0000000..244d553
 +    out->vel.x = speed.x * 50.0f;
 +    out->vel.y = speed.z * 50.0f;
 +    out->vel.z = speed.y * 50.0f;
++
++    // test: what GTA's own line checks find round him (-1: nothing within reach)
++    if (frame % 30 == 1) {
++        static const float way[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
++        CVector at = cj->GetPosition();
++        CColPoint point;
++        CEntity *hit = NULL;
++        float dist[5];
++        for (int i = 0; i < 4; i++) {
++            CVector to(at.x + way[i][0] * 4.0f, at.y + way[i][1] * 4.0f, at.z);
++            dist[i] = -1.0f;
++            if (CWorld::ProcessLineOfSight(at, to, point, hit, true, false, false, false, false, false, false, false))
++                dist[i] = (point.m_vecPosition - at).Magnitude();
++        }
++        dist[4] = -1.0f;
++        if (CWorld::ProcessVerticalLine(at, at.z - 10.0f, point, hit, true, false, false, false, false, false, NULL))
++            dist[4] = at.z - point.m_vecPosition.z;
++        fprintf(stderr, "sacj probe: pos %.1f %.1f %.1f standing %d | floor %.2f | walls +x %.2f -x %.2f +y %.2f "
++                        "-y %.2f | collides %d\n",
++                at.x, at.y, at.z - ORIGIN_Z, (int)cj->GetIsStanding(), dist[4], dist[0], dist[1], dist[2], dist[3],
++                (int)cj->GetUsesCollision());
++        fflush(stderr);
++    }
 +}
 +
 +extern "C" void sacj_give_weapon(int, int) {}      // not written yet
