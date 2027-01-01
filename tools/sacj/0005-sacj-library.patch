@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..1bef382
+index 0000000..7b98820
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,430 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -206,6 +206,35 @@ index 0000000..1bef382
 +    cj->SetPosition(at);
 +}
 +
++// Crash's levels often have no wall at an edge: its own game (like libsm64 for the Mario mod)
++// treats "no floor" as a wall. Do the same while CJ walks or runs; a jump can still cross a gap.
++bool jumping_now;   // left the ground going up
++CVector safe_spot;  // where he last had floor under him
++
++void HoldAtEdges(CPlayerPed *cj)
++{
++    CVector at = cj->GetPosition();
++    if (cj->GetIsStanding())
++        jumping_now = false;
++    else if (cj->GetMoveSpeed().z > 0.04f)
++        jumping_now = true;
++
++    CColPoint point;
++    CEntity *hit = NULL;
++    // 10 m: a drop CJ may walk off. The catch-all floor mario.c adds is much further down.
++    if (CWorld::ProcessVerticalLine(at, at.z - 10.0f, point, hit, true, false, false, false, false, false, NULL)) {
++        safe_spot = at;
++        return;
++    }
++    if (jumping_now)
++        return;
++    at.x = safe_spot.x;
++    at.y = safe_spot.y;
++    cj->SetPosition(at);
++    CVector speed = cj->GetMoveSpeed();
++    cj->SetMoveSpeed(CVector(0.0f, 0.0f, speed.z));
++}
++
 +extern "C" void sacj_set_collision(const SacjTri *tris, int count)
 +{
 +    if (!booted)
@@ -311,6 +340,8 @@ index 0000000..1bef382
 +        CPlayerPed::SetupPlayerPed(0);
 +    FindPlayerPed()->Teleport(ToGta(pos), false);
 +    FindPlayerPed()->SetMoveSpeed(CVector(0.0f, 0.0f, 0.0f));
++    safe_spot = FindPlayerPed()->GetPosition();
++    jumping_now = false;
 +    sacj_give_weapon(WEAPONTYPE_AK47, 500);
 +}
 +
@@ -348,6 +379,8 @@ index 0000000..1bef382
 +    CTimer::Update();
 +    CGame::Process();
 +    HoldAtWalls(cj, before);
++    if (ground)
++        HoldAtEdges(cj);
 +
 +    static unsigned frame;
 +    if (frame++ % 30 == 0) {
