@@ -1,6 +1,5 @@
 /* sacj_test.c: live test. The real GTA engine runs CJ on its own thread; your cj.c sends it
- * the controls and draws CJ where the engine says he went. He is still on GTA's ground, so
- * he walks through Crash's walls. Everything printed goes to reSA/sacj_log.txt. */
+ * the controls and the level's triangles, and draws CJ where the engine says he is. Everything printed goes to reSA/sacj_log.txt. */
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -24,23 +23,30 @@ typedef struct {
     int on_ground, weapon, ammo;
 } SacjState;
 
+typedef struct { SacjVec v[3]; int surface; } SacjTri;
 typedef void (*SpawnFn)(SacjVec, float);
+typedef void (*GroundFn)(const SacjTri *, int);
 typedef void (*TickFn)(const SacjInput *, float, SacjState *);
 
+#define MAX_TRIS 3000
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static SacjInput input;   /* from Crash */
-static SacjVec position;  /* from the engine */
-static int ready, started;
+static SacjInput input;                 /* from Crash */
+static SacjTri pending[MAX_TRIS];
+static int pending_count = -1;          /* -1: no new ground */
+static int place_wanted, placed;
+static SacjState state;                 /* from the engine */
+static int running, started;
 
 static void *engine_run(void *unused)
 {
+    static SacjTri tris[MAX_TRIS];
     int (*init)(const char *);
     SpawnFn spawn;
     TickFn tick;
-    SacjVec grove = {2495.0f, 14.0f, -1687.0f};
-    SacjState st = {0};
+    GroundFn ground;
     void *lib;
-    int fd, i;
+    int fd, have_cj = 0;
 
     (void)unused;
     fd = open(GTA_DIR "/sacj_log.txt", O_WRONLY | O_CREAT | O_TRUNC, 0644);
@@ -55,7 +61,8 @@ static void *engine_run(void *unused)
     init = lib ? (int (*)(const char *))dlsym(lib, "sacj_init") : NULL;
     spawn = lib ? (SpawnFn)dlsym(lib, "sacj_spawn") : NULL;
     tick = lib ? (TickFn)dlsym(lib, "sacj_tick") : NULL;
-    if (!init || !spawn || !tick) {
+    ground = lib ? (GroundFn)dlsym(lib, "sacj_set_collision") : NULL;
+    if (!init || !spawn || !tick || !ground) {
         fprintf(stderr, "sacj live: cannot load: %s\n", dlerror());
         return NULL;
     }
@@ -65,30 +72,49 @@ static void *engine_run(void *unused)
         fprintf(stderr, "sacj live: sacj_init returned 0\n");
         return NULL;
     }
-    spawn(grove, 0.0f);
-    for (i = 0;; i++) {
+    pthread_mutex_lock(&lock);
+    running = 1;
+    pthread_mutex_unlock(&lock);
+
+    for (;;) {
         SacjInput in;
+        SacjState out = {0};
+        SacjVec start = {0.0f, 1.1f, 0.0f}; /* CJ's middle is 1 m above his feet */
+        int count, place;
+
         pthread_mutex_lock(&lock);
         in = input;
+        count = pending_count;
+        if (count > 0)
+            memcpy(tris, pending, (size_t)count * sizeof tris[0]);
+        pending_count = -1;
+        place = place_wanted;
+        place_wanted = 0;
         pthread_mutex_unlock(&lock);
-        tick(&in, 1.0f / 60.0f, &st);
-        pthread_mutex_lock(&lock);
-        position = st.pos;
-        if (i == 120) /* two seconds: he has settled on the street */
-            ready = 1;
-        pthread_mutex_unlock(&lock);
+
+        if (count >= 0)
+            ground(tris, count);
+        if (place) {
+            fprintf(stderr, "sacj live: placing CJ, %d triangles\n", count);
+            spawn(start, 0.0f);
+            have_cj = 1;
+        }
+        if (have_cj) {
+            tick(&in, 1.0f / 60.0f, &out);
+            pthread_mutex_lock(&lock);
+            state = out;
+            if (place)
+                placed = !place_wanted;
+            pthread_mutex_unlock(&lock);
+        }
         usleep(16000);
     }
 }
 
-/* Called by cj.c every frame. moved[] is how far CJ went, in metres, since the anchor.
- * Returns 0 while the engine is starting, 2 when the anchor was just set, else 1. */
-int sacj_live(float stick_x, float stick_y, int jump, int sprint, int attack, int anchor, float moved[3])
+/* Starts the engine the first time. 1 once it is running. */
+int sacj_live_ready(void)
 {
-    static SacjVec base;
-    static int based;
-    int state = 0;
-
+    int ok;
     if (!started) {
         pthread_attr_t attr;
         pthread_t thread;
@@ -99,26 +125,56 @@ int sacj_live(float stick_x, float stick_y, int jump, int sprint, int attack, in
         pthread_create(&thread, &attr, engine_run, NULL);
         pthread_attr_destroy(&attr);
     }
-    moved[0] = moved[1] = moved[2] = 0.0f;
+    pthread_mutex_lock(&lock);
+    ok = running;
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
+/* The ground round CJ: 9 numbers per triangle, metres from where he was placed. */
+void sacj_live_ground(const float *xyz, int count)
+{
+    int i;
+    if (count > MAX_TRIS)
+        count = MAX_TRIS;
+    pthread_mutex_lock(&lock);
+    for (i = 0; i < count; i++) {
+        memcpy(pending[i].v, xyz + i * 9, sizeof pending[i].v);
+        pending[i].surface = 0;
+    }
+    pending_count = count;
+    pthread_mutex_unlock(&lock);
+}
+
+/* Puts CJ back at the starting point, on the ground just given. */
+void sacj_live_place(void)
+{
+    pthread_mutex_lock(&lock);
+    place_wanted = 1;
+    placed = 0;
+    pthread_mutex_unlock(&lock);
+}
+
+/* out: x, y, z of his feet in metres from the start, then his speed in metres a second.
+ * Returns 0 while he isn't placed, 1 on the ground, 2 in the air. */
+int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, float out[6])
+{
+    int result = 0;
     pthread_mutex_lock(&lock);
     input.stick_x = stick_x;
-    input.stick_y = stick_y;
+    input.stick_y = stick_z;
     input.jump = jump;
     input.sprint = sprint;
     input.attack = attack;
-    if (anchor)
-        based = 0;
-    if (ready) {
-        state = 1;
-        if (!based) {
-            base = position;
-            based = 1;
-            state = 2;
-        }
-        moved[0] = position.x - base.x;
-        moved[1] = position.y - base.y;
-        moved[2] = position.z - base.z;
+    if (placed) {
+        out[0] = state.pos.x;
+        out[1] = state.pos.y - 1.0f;
+        out[2] = state.pos.z;
+        out[3] = state.vel.x;
+        out[4] = state.vel.y;
+        out[5] = state.vel.z;
+        result = state.on_ground ? 1 : 2;
     }
     pthread_mutex_unlock(&lock);
-    return state;
+    return result;
 }
