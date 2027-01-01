@@ -22,16 +22,18 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..cd46306
+index 0000000..244d553
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,149 @@
+@@ -0,0 +1,262 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
 +
 +#include <stdio.h>
++#include <math.h>
 +#include <stdlib.h>
++#include <string.h>
 +
 +#include "Core/Camera.h"
 +#include "Core/controllerconfig.h"
@@ -50,10 +52,18 @@ index 0000000..cd46306
 +
 +#include "sacj.h"
 +
++#include "Buildings/Building.h"
++#include "Collision/ColModel.h"
++#include "Collision/ColTriangle.h"
++#include "Core/World.h"
++#include "ModelInfo/AtomicModelInfo.h"
++#include "ModelInfo/ModelInfo.h"
++
 +// defined in the engine, but in no header
 +HRESULT unused_DiCreate8();
 +void diPadInit();
 +void InitialiseGame();
++extern bool gSacjNoScript;
 +
 +namespace {
 +bool booted;
@@ -65,9 +75,26 @@ index 0000000..cd46306
 +    fflush(stderr);
 +}
 +
-+// GTA is Z up, Crash is Y up
-+CVector ToGta(SacjVec v) { return CVector(v.x, v.z, v.y); }
-+SacjVec ToCrash(const CVector &v) { SacjVec r = {v.x, v.z, v.y}; return r; }
++// Crash's ground is put high above the sea, where GTA has nothing of its own.
++// All positions in sacj.h are metres from this point, Y up; GTA is Z up.
++const float ORIGIN_Z = 600.0f;
++CVector ToGta(SacjVec v) { return CVector(v.x, v.z, v.y + ORIGIN_Z); }
++SacjVec ToCrash(const CVector &v) { SacjVec r = {v.x, v.z - ORIGIN_Z, v.y}; return r; }
++
++CBuilding *ground;      // Crash's triangles, as one GTA building
++int ground_model = -1;  // an unused model number of its own
++
++void RemoveGround()
++{
++    if (!ground)
++        return;
++    CWorld::Remove(ground);
++    delete ground;
++    ground = NULL;
++    CColModel *old = &CModelInfo::GetModelInfo(ground_model)->GetColModel();
++    CModelInfo::GetModelInfo(ground_model)->SetColModel(NULL, false);
++    delete old;
++}
 +}
 +
 +extern "C" int sacj_init(const char *gta_data_dir)
@@ -115,13 +142,86 @@ index 0000000..cd46306
 +    AudioEngine.InitialisePostLoading();
 +    gGameState = GS_PLAYING_GAME;
 +    Step("done");
++    gSacjNoScript = true;
 +    booted = true;
 +    return 1;
 +}
 +
 +extern "C" void sacj_shutdown(void) {}  // not written yet
 +
-+extern "C" void sacj_set_collision(const SacjTri *, int) {}  // not written yet
++extern "C" void sacj_set_collision(const SacjTri *tris, int count)
++{
++    if (!booted)
++        return;
++    if (count > 10000)
++        count = 10000;  // vertex numbers are 16 bit
++    if (ground_model < 0) {
++        int id = 19999;
++        while (CModelInfo::GetModelInfo(id))
++            --id;
++        CModelInfo::AddAtomicModel(id);
++        ground_model = id;
++    }
++    RemoveGround();
++    if (count <= 0)
++        return;
++
++    CVector lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
++    for (int i = 0; i < count * 3; i++) {
++        CVector v = ToGta(tris[i / 3].v[i % 3]);
++        if (v.x < lo.x) lo.x = v.x;
++        if (v.y < lo.y) lo.y = v.y;
++        if (v.z < lo.z) lo.z = v.z;
++        if (v.x > hi.x) hi.x = v.x;
++        if (v.y > hi.y) hi.y = v.y;
++        if (v.z > hi.z) hi.z = v.z;
++    }
++    CVector centre((lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f);
++
++    CColModel *col = new CColModel;
++    col->AllocateData(0, 0, 0, count * 3, count, false);
++    CCollisionData *data = col->GetCollisionData();
++    data->m_pTrianglePlaneArray = NULL;
++    int used = 0;
++    for (int t = 0; t < count; t++) {
++        CVector v[3];
++        bool fits = true;
++        for (int k = 0; k < 3; k++) {
++            CVector w = ToGta(tris[t].v[k]);
++            v[k] = CVector(w.x - centre.x, w.y - centre.y, w.z - centre.z);
++            // vertices are 16 bit, 1/128 m: nothing further than 255 m from the centre
++            if (v[k].x < -255.0f || v[k].x > 255.0f || v[k].y < -255.0f || v[k].y > 255.0f ||
++                v[k].z < -255.0f || v[k].z > 255.0f)
++                fits = false;
++        }
++        if (!fits)
++            continue;
++        for (int k = 0; k < 3; k++) {
++            CollisionVector &c = data->m_pTriCompressedVectorArray[used * 3 + k];
++            c.x = (int16)(v[k].x * 128.0f);
++            c.y = (int16)(v[k].y * 128.0f);
++            c.z = (int16)(v[k].z * 128.0f);
++        }
++        // GTA's normal is cross(v3 - v1, v2 - v1): swap two corners so it points outward
++        data->m_pTriangleArray[used].Set(used * 3, used * 3 + 2, used * 3 + 1, (uint8)tris[t].surface,
++                                         COL_LIGHTING_DEFAULT);
++        used++;
++    }
++    data->m_nNoOfTriangles = used;
++
++    CVector half((hi.x - lo.x) * 0.5f + 1.0f, (hi.y - lo.y) * 0.5f + 1.0f, (hi.z - lo.z) * 0.5f + 1.0f);
++    col->SetBoundBoxMin(CVector(-half.x, -half.y, -half.z));
++    col->SetBoundBoxMax(half);
++    col->SetBoundOffset(CVector(0.0f, 0.0f, 0.0f));
++    col->SetBoundRadius(half.Magnitude());
++    CModelInfo::GetModelInfo(ground_model)->SetColModel(col, false);
++
++    ground = new CBuilding;
++    ground->SetModelIndexNoCreate(ground_model);
++    ground->SetPosition(centre);
++    ground->SetUsesCollision(true);
++    CWorld::Add(ground);
++}
 +
 +extern "C" void sacj_spawn(SacjVec pos, float)
 +{
@@ -130,6 +230,7 @@ index 0000000..cd46306
 +    if (!FindPlayerPed())
 +        CPlayerPed::SetupPlayerPed(0);
 +    FindPlayerPed()->Teleport(ToGta(pos), false);
++    FindPlayerPed()->SetMoveSpeed(CVector(0.0f, 0.0f, 0.0f));
 +}
 +
 +extern "C" void sacj_tick(const SacjInput *in, float, SacjState *out)
@@ -139,8 +240,14 @@ index 0000000..cd46306
 +        return;
 +
 +    CControllerState &pad = CPad::GetPad(0)->PCTempJoyState;
-+    pad.LeftStickX = (int16)(in->stick_x * 128.0f);
-+    pad.LeftStickY = (int16)(-in->stick_y * 128.0f);
++    // stick_x, stick_y: the way to go in Crash's world (its x and z). GTA reads the stick
++    // relative to its own camera, so turn the direction into that stick position.
++    float length = sqrtf(in->stick_x * in->stick_x + in->stick_y * in->stick_y);
++    if (length > 1.0f)
++        length = 1.0f;
++    float angle = atan2f(-in->stick_x, in->stick_y) + TheCamera.Orientation;
++    pad.LeftStickX = (int16)(-sinf(angle) * length * 128.0f);
++    pad.LeftStickY = (int16)(-cosf(angle) * length * 128.0f);
 +    pad.ButtonSquare = in->jump ? 255 : 0;
 +    pad.ButtonCross = in->sprint ? 255 : 0;
 +    pad.ButtonCircle = in->attack ? 255 : 0;
@@ -153,6 +260,8 @@ index 0000000..cd46306
 +    CPad *p = CPad::GetPad(0);
 +    int locked = p->DisablePlayerControls;
 +    p->DisablePlayerControls = 0;
++    // GTA freezes a ped while its map's collision is unloaded: there is no map here
++    cj->m_nFlags.bIsStaticWaitingForCollision = false;
 +
 +    CTimer::Update();
 +    CGame::Process();
@@ -161,7 +270,7 @@ index 0000000..cd46306
 +    if (frame++ % 30 == 0) {
 +        fprintf(stderr, "sacj input: stick %d jump %d | engine sees stick %d jump %d | lock %d cutscene %d "
 +                        "pause %d step %.2f mode %d\n",
-+                (int)(-in->stick_y * 128.0f), in->jump, p->NewState.LeftStickY, p->NewState.ButtonSquare, locked,
++                (int)pad.LeftStickY, in->jump, p->NewState.LeftStickY, p->NewState.ButtonSquare, locked,
 +                (int)CCutsceneMgr::IsCutsceneRunning(), (int)TIMER_PAUSED, CTimer::ms_fTimeStep, p->Mode);
 +        fflush(stderr);
 +    }
@@ -169,6 +278,10 @@ index 0000000..cd46306
 +    memset(out, 0, sizeof *out);
 +    out->pos = ToCrash(cj->GetPosition());
 +    out->on_ground = cj->GetIsStanding();
++    CVector speed = cj->GetMoveSpeed();  // metres per 1/50 s
++    out->vel.x = speed.x * 50.0f;
++    out->vel.y = speed.z * 50.0f;
++    out->vel.z = speed.y * 50.0f;
 +}
 +
 +extern "C" void sacj_give_weapon(int, int) {}      // not written yet
@@ -253,3 +366,27 @@ index 0000000..34ee66b
 +}
 +#endif
 +#endif
+diff --git a/src/Game/Core/Game.cpp b/src/Game/Core/Game.cpp
+index 0678699..7fc089d 100644
+--- a/src/Game/Core/Game.cpp
++++ b/src/Game/Core/Game.cpp
+@@ -539,6 +539,9 @@ void CGame::InitialiseWhenRestarting()
+     D3DPoolsSetEnabled(1);
+ }
+ 
++// set by libsacj: GTA's mission script must not take CJ over inside another game
++bool gSacjNoScript;
++
+ void CGame::Process()
+ {
+     uint32 millisecondTimer;
+@@ -574,7 +577,8 @@ void CGame::Process()
+ 
+         CWeather::Update();
+ 
+-        CTheScripts::Process();
++        if (!gSacjNoScript)
++            CTheScripts::Process();
+ 
+         CCollision::Update();
+ 
