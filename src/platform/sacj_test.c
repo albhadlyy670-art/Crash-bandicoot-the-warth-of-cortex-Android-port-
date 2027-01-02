@@ -27,6 +27,7 @@ typedef struct { SacjVec v[3]; int surface; } SacjTri;
 typedef void (*SpawnFn)(SacjVec, float);
 typedef void (*GroundFn)(const SacjTri *, int);
 typedef int (*PoseFn)(float *, int, float *);
+typedef int (*HudFn)(float *);
 #define MAX_BONES 64
 typedef void (*TickFn)(const SacjInput *, float, SacjState *);
 
@@ -41,6 +42,8 @@ static SacjState state;                 /* from the engine */
 static int running, started;
 static float pose_quat[MAX_BONES * 4], pose_extra[7];
 static int pose_bones;
+static float hud_values[8];
+static int hud_ok;
 
 static void *engine_run(void *unused)
 {
@@ -50,6 +53,7 @@ static void *engine_run(void *unused)
     TickFn tick;
     GroundFn ground;
     PoseFn pose;
+    HudFn hud;
     void *lib;
     int fd, have_cj = 0;
 
@@ -68,6 +72,7 @@ static void *engine_run(void *unused)
     tick = lib ? (TickFn)dlsym(lib, "sacj_tick") : NULL;
     ground = lib ? (GroundFn)dlsym(lib, "sacj_set_collision") : NULL;
     pose = lib ? (PoseFn)dlsym(lib, "sacj_get_pose") : NULL; /* NULL: an older library */
+    hud = lib ? (HudFn)dlsym(lib, "sacj_get_hud") : NULL;
     if (!init || !spawn || !tick || !ground) {
         fprintf(stderr, "sacj live: cannot load: %s\n", dlerror());
         return NULL;
@@ -106,13 +111,18 @@ static void *engine_run(void *unused)
             have_cj = 1;
         }
         if (have_cj) {
-            float quat[MAX_BONES * 4], extra[7];
+            float quat[MAX_BONES * 4], extra[7], values[8];
+            int have_hud;
             int bones;
             tick(&in, 1.0f / 60.0f, &out);
             bones = pose ? pose(quat, MAX_BONES, extra) : 0;
+            have_hud = hud ? hud(values) : 0;
             pthread_mutex_lock(&lock);
             state = out;
             pose_bones = bones;
+            hud_ok = have_hud;
+            if (have_hud)
+                memcpy(hud_values, values, sizeof values);
             if (bones) {
                 memcpy(pose_quat, quat, (size_t)bones * 4 * sizeof quat[0]);
                 memcpy(pose_extra, extra, sizeof extra);
@@ -207,4 +217,16 @@ int sacj_live_pose(float *quats, int max_bones, float extra[7])
     }
     pthread_mutex_unlock(&lock);
     return bones;
+}
+
+/* health, money, hours, minutes, weapon, ammo in the clip, ammo in all, right hand's bone. */
+int sacj_live_hud(float out[8])
+{
+    int ok;
+    pthread_mutex_lock(&lock);
+    ok = placed && hud_ok;
+    if (ok)
+        memcpy(out, hud_values, sizeof hud_values);
+    pthread_mutex_unlock(&lock);
+    return ok;
 }
