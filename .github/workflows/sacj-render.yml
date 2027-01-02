@@ -1,0 +1,161 @@
+name: sacj drawing test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/sacj-render.yml', 'tools/sacj/0006-sacj-render.patch']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # ogg 1.3.5 asks for a CMake older than the runner accepts
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack reSA and fetch the engine
+        run: |
+          set -eu
+          unzip -q tools/sacj/resa-android-evolved-main.zip -d work
+          cd work/resa-android-evolved-main
+          git init -q upstream/sa_modern
+          cd upstream/sa_modern
+          git fetch -q --depth 1 https://github.com/Almamu/sa_modern.git c529eb8dd5359a9b8cc37e512fc392ffc7ebf9f2
+          git checkout -q FETCH_HEAD
+          for p in ../../patches/sa_modern/000*.patch "$GITHUB_WORKSPACE"/tools/sacj/0005-sacj-library.patch "$GITHUB_WORKSPACE"/tools/sacj/0006-sacj-render.patch; do
+            echo "applying $p"
+            git apply "$p"
+          done
+
+      - name: Fetch libraries
+        run: |
+          set -eu
+          cd work/resa-android-evolved-main/upstream
+          git clone -q --depth 1 -b 1.24.3 https://github.com/kcat/openal-soft.git
+          c="$GITHUB_WORKSPACE/work/conan"
+          git clone -q --depth 1 -b v1.3.5 https://github.com/xiph/ogg.git "$c/ogg/s/src"
+          git clone -q --depth 1 -b v1.3.7 https://github.com/xiph/vorbis.git "$c/vorbis/s/src"
+          cmake -S "$c/ogg/s/src" -B /tmp/ogg
+          mkdir -p "$c/b/ogg/p"
+          cp -r "$c/ogg/s/src/include" "$c/b/ogg/p/include"
+          cp /tmp/ogg/include/ogg/config_types.h "$c/b/ogg/p/include/ogg/"
+
+      - name: Install the NDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" > /dev/null
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          cd work/resa-android-evolved-main
+          # Linux file names are case sensitive, Windows ones are not
+          sed -i 's#Renderer/Weather.h#Renderer/weather.h#' native/sa/android/cleo_plus.cpp
+          mkdir -p native/sacj
+          cat > native/sacj/stubs.cpp <<'EOF'
+          // libsacj has no reSA app: no mods, no CLEO scripts, no gamepad, no extra graphics
+          #include <string.h>
+          #include "Control/script.h"
+
+          extern "C" {
+          const char *resa_modloader_sustituto(const char *) { return 0; }
+          const char *resa_modloader_imagen() { return 0; }
+          const char *resa_png(unsigned, const char *) { return 0; }
+          bool resa_inspect_enabled() { return false; }
+          bool resa_has_textures() { return false; }
+          void resa_inspect(unsigned, const char *, int, int, int, int) {}
+          void resa_pad_fisico(int *start, int *b, int *derecho) { *start = *b = *derecho = 0; }
+          void resa_botones_por_mando(unsigned char *tactil, unsigned char *fisico)
+          {
+              memset(tactil, 0, 16);
+              memset(fisico, 0, 16);
+          }
+          }
+
+          bool ResaCleoComando(CRunningScript *, Int32, Int8 *) { return false; }
+          bool ResaCleoEsScript(CRunningScript *) { return false; }
+          void ResaCleoOlvidar(CRunningScript *) {}
+          void ResaCleoProcesar() {}
+          void ResaCleoReiniciar() {}
+          void ResaCleoRenderizar() {}
+          const char *ResaCleoTexto(const char *) { return 0; }
+          bool ResaGraficosFiltroColor(RwRGBA, RwRGBA) { return false; }
+          void ResaGraficosFinal(RwRGBA, RwRGBA) {}
+          void ResaMapaTactil() {}
+          void ResaScriptLeeSticks(const char *) {}
+          EOF
+          cat > native/sacj/CMakeLists.txt <<'EOF'
+          # libsacj without SDL: the engine with no window and no renderer
+          cmake_minimum_required(VERSION 3.22)
+          project(sacj C CXX)
+          set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+          file(READ ${CMAKE_CURRENT_SOURCE_DIR}/../sa/CMakeLists.txt resa)
+          # reuse reSA's OpenAL, ogg and vorbis setup, leave out SDL2, GL and its app code
+          string(FIND "${resa}" "# --- OpenAL Soft" begin)
+          string(FIND "${resa}" "# --- sa_modern" end)
+          math(EXPR length "${end} - ${begin}")
+          string(SUBSTRING "${resa}" ${begin} ${length} libs)
+          get_filename_component(RAIZ ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
+          set(SA_MODERN ${RAIZ}/upstream/sa_modern)
+          set(OPENAL_SRC ${RAIZ}/upstream/openal-soft)
+          cmake_language(EVAL CODE "${libs}")
+          set(GTASA_PORT_ARCH aarch64 CACHE STRING "" FORCE)
+          set(GTASA_PORT_WINDOW headless CACHE STRING "" FORCE)
+          set(GTASA_PORT_RENDERER gles2 CACHE STRING "" FORCE)
+          # GTA's renderer on a hidden EGL surface: GL is the NDK's, SDL2 stays out (an empty target)
+          set(GTASA_SACJ_EGL ON)
+          add_library(PkgConfig::GLESV2 INTERFACE IMPORTED)
+          target_link_libraries(PkgConfig::GLESV2 INTERFACE GLESv3 EGL)
+          set(GLESV2_FOUND ON)
+          add_library(PkgConfig::SDL2 INTERFACE IMPORTED)
+          set(GTASA_PORT_VULKAN off CACHE STRING "" FORCE)
+          set(GTASA_PORT_MOVIES null CACHE STRING "" FORCE)
+          set(GTASA_PORT_USERTRACKS null CACHE STRING "" FORCE)
+          list(PREPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../sa/cmake)
+          add_subdirectory(${SA_MODERN}/port/linux sa EXCLUDE_FROM_ALL)
+          set(glue ${CMAKE_CURRENT_SOURCE_DIR}/../sa/android)
+          target_include_directories(gtasa_port_flags SYSTEM BEFORE INTERFACE ${glue}/include)
+          target_compile_options(gtasa_port_flags INTERFACE "SHELL:-include ${glue}/include/resa_android_compat.h")
+          set(sacj ${SA_MODERN}/port/sacj/sacj.cpp)
+          set(stubs ${CMAKE_CURRENT_SOURCE_DIR}/stubs.cpp)
+          target_sources(gta_sa PRIVATE ${sacj} ${stubs})
+          set_source_files_properties(${sacj} ${stubs} TARGET_DIRECTORY gta_sa PROPERTIES
+            INCLUDE_DIRECTORIES "${SA_MODERN}/src/Game;${SA_MODERN}/port/linux/platform"
+            COMPILE_OPTIONS "-funsigned-char;-include;${SA_MODERN}/src/Game/precompiled.h")
+          set_property(SOURCE ${sacj} TARGET_DIRECTORY gta_sa APPEND PROPERTY COMPILE_DEFINITIONS SACJ_RENDER)
+          set_target_properties(gta_sa PROPERTIES OUTPUT_NAME sacj PREFIX lib SUFFIX .so)
+          file(WRITE ${CMAKE_BINARY_DIR}/sacj.map "{ global: sacj_*; local: *; };\n")
+          target_link_options(gta_sa PRIVATE -shared -Wl,--no-undefined -Wl,--error-limit=0
+            -Wl,--version-script=${CMAKE_BINARY_DIR}/sacj.map)
+          target_link_libraries(gta_sa PRIVATE android log)
+          add_custom_target(sacj_lib ALL DEPENDS gta_sa)
+          EOF
+          cmake -G Ninja -S native/sacj -B build \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_HOME/ndk/28.2.13676358/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_shared \
+            -DCMAKE_BUILD_TYPE=Release -DRESA_CONAN="$GITHUB_WORKSPACE/work/conan" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          cmake --build build --target sacj_lib -- -k 0 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+      - name: Collect the libraries
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64"
+          build=work/resa-android-evolved-main/build
+          mkdir libs
+          cp "$(find $build -name libsacj.so -print -quit)" libs/
+          cp "$tools/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" libs/
+          "$tools/bin/llvm-strip" --strip-debug libs/*.so
+          "$tools/bin/llvm-nm" -D --defined-only libs/libsacj.so | grep ' sacj_'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sacj-render-libs
+          path: libs/
+
+      - name: Keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sacj-render-log
+          path: build.log
