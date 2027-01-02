@@ -90,10 +90,10 @@ index 209a54e..85f8b14 100644
      CPlayerPed *cj = booted ? FindPlayerPed() : NULL;
 diff --git a/port/sacj/window_egl.cpp b/port/sacj/window_egl.cpp
 new file mode 100644
-index 0000000..7c9bf04
+index 0000000..affa60e
 --- /dev/null
 +++ b/port/sacj/window_egl.cpp
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,141 @@
 +// window_egl.cpp: window_null.cpp with a GL ES context on a hidden (pbuffer) surface, so that GTA's
 +// renderer runs with no window and no SDL. A swap can be saved as a picture.
 +#define PortWindowCreateGLContext PortWindowCreateGLContext_none
@@ -224,3 +224,14 @@ index 0000000..7c9bf04
 +
 +bool PortWindowIsHeadless() { return false; }
 +const char *PortWindowLastError() { return error; }
++
++// no reSA graphics mods and no screenshot requests in libsacj
++struct ResaFxDatos;
++extern "C" unsigned resa_fx_textura(int, int) { return 0; }
++extern "C" unsigned resa_fx_profundidad(int, int, unsigned *framebuffer)
++{
++    *framebuffer = 0;
++    return 0;
++}
++extern "C" void resa_fx_dibujar(const ResaFxDatos *, unsigned, unsigned) {}
++bool PortTakeScreenshotRequest(char *, unsigned) { return false; }
