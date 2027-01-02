@@ -28,6 +28,7 @@ typedef void (*SpawnFn)(SacjVec, float);
 typedef void (*GroundFn)(const SacjTri *, int);
 typedef int (*PoseFn)(float *, int, float *);
 typedef int (*HudFn)(float *);
+typedef int (*ShotFn)(const char *);
 #define MAX_BONES 64
 typedef void (*TickFn)(const SacjInput *, float, SacjState *);
 
@@ -54,6 +55,8 @@ static void *engine_run(void *unused)
     GroundFn ground;
     PoseFn pose;
     HudFn hud;
+    ShotFn shot;
+    int frames = 0;
     void *lib;
     int fd, have_cj = 0;
 
@@ -73,6 +76,7 @@ static void *engine_run(void *unused)
     ground = lib ? (GroundFn)dlsym(lib, "sacj_set_collision") : NULL;
     pose = lib ? (PoseFn)dlsym(lib, "sacj_get_pose") : NULL; /* NULL: an older library */
     hud = lib ? (HudFn)dlsym(lib, "sacj_get_hud") : NULL;
+    shot = lib ? (ShotFn)dlsym(lib, "sacj_shot") : NULL; /* only the drawing test's library */
     if (!init || !spawn || !tick || !ground) {
         fprintf(stderr, "sacj live: cannot load: %s\n", dlerror());
         return NULL;
@@ -117,6 +121,8 @@ static void *engine_run(void *unused)
             tick(&in, 1.0f / 60.0f, &out);
             bones = pose ? pose(quat, MAX_BONES, extra) : 0;
             have_hud = hud ? hud(values) : 0;
+            if (shot && ++frames == 180) /* CJ has settled: GTA draws him once */
+                fprintf(stderr, "sacj live: picture %s\n", shot(GTA_DIR "/sacj_shot.bmp") ? "saved" : "FAILED");
             pthread_mutex_lock(&lock);
             state = out;
             pose_bones = bones;
