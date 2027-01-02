@@ -22,10 +22,10 @@ index 02ef536..6210937 100644
 +endif()
 diff --git a/port/sacj/sacj.cpp b/port/sacj/sacj.cpp
 new file mode 100644
-index 0000000..7b98820
+index 0000000..209a54e
 --- /dev/null
 +++ b/port/sacj/sacj.cpp
-@@ -0,0 +1,430 @@
+@@ -0,0 +1,451 @@
 +// sacj.cpp: first draft of libsacj. It boots the whole engine without a window, keeps
 +// GTA's own map for now, and drives CJ. Crash's collision and CJ's mesh come later.
 +#include "precompiled.h"
@@ -60,6 +60,8 @@ index 0000000..7b98820
 +#include "Animation/RpAnimBlend.h"
 +#include "RwStuff/handy.h"
 +#include "Weapons/WeaponInfo.h"
++#include "Weapons/Weapon.h"
++#include "Core/Clock.h"
 +#include "Renderer/Streaming.h"
 +#include "Collision/ColPoint.h"
 +#include "ModelInfo/AtomicModelInfo.h"
@@ -315,6 +317,25 @@ index 0000000..7b98820
 +    CWorld::Add(ground);
 +    fprintf(stderr, "sacj ground: %d triangles, %d walls, size %.1f x %.1f x %.1f m, centre %.1f %.1f %.1f\n",
 +            used, walls, hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, centre.x, centre.y, centre.z - ORIGIN_Z);
++}
++
++// health, money, hours, minutes, weapon, ammo in the clip, ammo in all, right hand's bone number
++extern "C" int sacj_get_hud(float out[8])
++{
++    CPlayerPed *cj = booted ? FindPlayerPed() : NULL;
++    if (!cj || !cj->GetRwObject())
++        return 0;
++    CWeapon *weapon = cj->GetWeapon();
++    RpHAnimHierarchy *bones = GetAnimHierarchyFromSkinClump((RpClump *)cj->GetRwObject());
++    out[0] = cj->GetHealth();
++    out[1] = (float)CWorld::Players[0].DisplayScore;
++    out[2] = (float)CClock::ms_nGameClockHours;
++    out[3] = (float)CClock::ms_nGameClockMinutes;
++    out[4] = (float)weapon->m_eWeaponType;
++    out[5] = (float)weapon->m_nAmmoInClip;
++    out[6] = (float)weapon->m_nAmmoTotal;
++    out[7] = bones ? (float)RpHAnimIDGetIndex(bones, 24) : -1.0f;  // 24: the right hand
++    return 1;
 +}
 +
 +extern "C" void sacj_give_weapon(int weapon, int ammo)
