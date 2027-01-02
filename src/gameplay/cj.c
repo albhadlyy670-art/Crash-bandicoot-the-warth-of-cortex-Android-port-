@@ -34,6 +34,9 @@ void sacj_live_ground(const float *xyz, int count);
 void sacj_live_place(void);
 int sacj_live_step(float stick_x, float stick_z, int jump, int sprint, int attack, int aim, int next, float out[6]);
 int sacj_live_pose(float *quats, int max_bones, float extra[7]);
+int sacj_live_hud(float out[8]);
+extern s32 nurndr_pixel_width, nurndr_pixel_height;
+extern void NuRndrRectUV2di(s32 x, s32 y, s32 w, s32 h, f32 u0, f32 v0, f32 u1, f32 v1, s32 colour, struct numtl_s *mtl);
 /* the addition at the end of mario.c */
 int nw_terrain_tris(struct nuvec_s at, float *out, int max);
 
@@ -75,7 +78,8 @@ static struct {
     /* what he is doing */
     int anim, combo;
     float t, blend, attack, hit_at, air, land, idle, speed;
-    bool square, queued;
+    bool square, queued, aiming;
+    float bone[CJ_MAX_BONES][4][3]; /* where each bone is, from the last skinning */
     struct nuvec_s last_pos;
     Uint64 last_ns;
     float from[CJ_MAX_BONES][4], now[CJ_MAX_BONES][4], root_pos[2][3], from_root[2][3];
@@ -292,7 +296,7 @@ static void cj_pose(bool loop)
 /* Bones into the world, row vectors like cj2nwm.py: 3 rows of turn, then the position. */
 static void cj_skin(void)
 {
-    static float w[CJ_MAX_BONES][4][3];
+    float (*w)[4][3] = cj.bone;
     for (uint32_t b = 0; b < cj.nbones; b++) {
         const float x = cj.now[b][0], y = cj.now[b][1], z = cj.now[b][2], s = cj.now[b][3];
         float l[4][3] = {
@@ -344,6 +348,8 @@ static void cj_skin(void)
     }
 }
 
+#include "gameplay/cj_gta.inc"
+
 /* --- the player ------------------------------------------------------------------------------- */
 
 static bool cj_wanted(const struct creature_s *c)
@@ -391,6 +397,26 @@ static void cj_hit(const struct creature_s *c)
     hit.attack = 2; /* the spin's bit */
     HitCrates(&hit, 1);
     HitCreatures(&hit, 1, 2);
+}
+
+/* A bullet: retail's crate and creature hits, stepping out in front of him until something is hit. */
+static void cj_shot(const struct creature_s *c)
+{
+    for (float d = 0.5f; d < 8.0f; d += 0.4f) {
+        struct obj_s hit = c->obj;
+        struct nuvec_s ahead = { 0.0f, 0.0f, d };
+        NuVecRotateY(&ahead, &ahead, c->obj.hdg);
+        hit.pos.x += ahead.x;
+        hit.pos.z += ahead.z;
+        hit.RADIUS = 0.25f;
+        hit.SCALE = 1.0f;
+        hit.bot = c->obj.bot * c->obj.SCALE + 0.15f;
+        hit.top = c->obj.top * c->obj.SCALE;
+        hit.attack = 2;
+        if (HitCrates(&hit, 1) || HitCreatures(&hit, 1, 2)) {
+            break;
+        }
+    }
 }
 
 static void cj_punch(bool running, bool low)
@@ -538,6 +564,7 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
     float height = (c->obj.top - c->obj.bot) * c->obj.SCALE * CJ_HEIGHT;
     float per_metre = height > 0.01f ? height / cj.height : 1.0f;
     u16 hold = pad && !c->freeze ? pad->paddata : 0;
+    cj.aiming = (hold & CJ_PAD_R1) != 0;
 
     struct nuvec_s before = cj.last_pos;
     bool rising = false;
@@ -636,6 +663,14 @@ void nw_cj_move(struct creature_s *c, struct nupad_s *pad)
     cj_pose(loop);
     if (engine) {
         cj_live_pose(c);
+        float v[8];
+        if (sacj_live_hud(v)) {
+            int ammo = (int)v[6];
+            if (ammo < gta.last_ammo && (int)v[4] == 30) {
+                cj_shot(c); /* one of GTA's bullets left the gun */
+            }
+            gta.last_ammo = ammo;
+        }
     }
 }
 
@@ -695,9 +730,55 @@ void nw_cj_draw(struct creature_s *c)
             v->col[3] = 0x80;
         }
     }
+
+    float v[8];
+    gta_load();
+    if (!sacj_live_hud(v)) {
+        return;
+    }
+    int hand = (int)v[7];
+    if ((int)v[4] == 30 && gta.ntris && gta.aktex.abgr && hand >= 0 && hand < (int)cj.nbones) {
+        if (!gta.mtl) {
+            struct nutex_s tex = { 3, gta.aktex.w, gta.aktex.h, 1, gta.aktex.abgr, NULL };
+            gta.mtl = NuMtlCreate(1);
+            gta.mtl->diffuse.r = gta.mtl->diffuse.g = gta.mtl->diffuse.b = 1.0f;
+            gta.mtl->alpha = 1.0f;
+            gta.mtl->attrib.cull = 2;
+            gta.mtl->attrib.lighting = 2;
+            gta.mtl->attrib.filter = 1;
+            gta.mtl->tid = NuTexCreate(&tex);
+            NuMtlUpdate(gta.mtl);
+        }
+        struct rndrstream_s *rs = &gta.mtl->rs;
+        NwVuSpriteVertex *out;
+        NuRndrStreamAddMtl(rs, gta.mtl);
+        NuRndrSetLocalMtx(&numtx_identity, 2);
+        nw_rndr_verts(rs, NW_VERTS_TRIS, (uint32_t)gta.ntris * 3, &out);
+        for (int i = 0; i < gta.ntris * 3; i++, out++) {
+            int at = gta.index[i];
+            const float *p = gta.pos + at * 3;
+            float m[3];
+            for (int k = 0; k < 3; k++) { /* the gun sits on the hand bone, as in GTA */
+                m[k] = p[0] * cj.bone[hand][0][k] + p[1] * cj.bone[hand][1][k] + p[2] * cj.bone[hand][2][k] +
+                       cj.bone[hand][3][k];
+            }
+            struct nuvec_s q = { (m[0] * cj.frame[0] + m[1] * cj.frame[3] + m[2] * cj.frame[6]) * scale,
+                                 (m[0] * cj.frame[1] + m[1] * cj.frame[4] + m[2] * cj.frame[7] - cj.low) * scale,
+                                 (m[0] * cj.frame[2] + m[1] * cj.frame[5] + m[2] * cj.frame[8]) * scale };
+            NuVecRotateY(&q, &q, heading);
+            memset(out, 0, sizeof(*out));
+            out->pos[0] = feet.x + q.x, out->pos[1] = feet.y + q.y, out->pos[2] = feet.z + q.z;
+            out->tex[0] = (float)(int)(gta.uv[at * 2] * 4096.0f);
+            out->tex[1] = (float)(int)(gta.uv[at * 2 + 1] * 4096.0f);
+            out->col[0] = out->col[1] = out->col[2] = 128;
+            out->col[3] = 0x80;
+        }
+    }
+    gta_hud(v, cj.aiming);
 }
 
 void nw_cj_release(void)
 {
+    gta.mtl = NULL;
     cj.mtl = NULL;
 }
